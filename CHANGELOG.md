@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**Both connectors: a run that keeps a single photo ends with a result, not with `Error: 'files'`.** Reported by a
+user: twelve photos of the 2024 totality taken through cloud. The cloud's own texture changes from one photo to the
+next, the corona's does not show through it, and eleven photos could not be registered on the corona. The engine
+(`python/ael_auto.py`) then stopped while it measured the light of the one photo left, with a message that named
+nothing: the level fields need two photos, and the stack asked for them all the same. It now makes the image from the
+photo it kept, and the closing message lists every photo left out with its reason, as in any other run. A single
+photo is not a stack: its noise and its saturated inner corona are those of that photo.
+
 **PixInsight connector: a Python is found on Windows.** Reported by a user on Windows: with Python installed, the
 connector answered *No Python 3.10 or later with AEL's dependencies was found*. On Windows
 it tried one candidate of its own, the bare name `python`, and refused it before starting it, because a bare name is

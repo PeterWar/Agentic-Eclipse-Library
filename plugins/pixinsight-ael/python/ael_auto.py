@@ -1674,7 +1674,7 @@ def run_auto(cfg: dict) -> dict:
                      "reference_to_input": row["matrix"],
                      "moon_xy": row["moon_xy"], "moon_radius_px": row["moon_r"], "train": "one",
                      "flux_scale": float(row.get("gain", 1.0))}
-            if fields["files"].get(row["file"]):
+            if fields.get("files", {}).get(row["file"]):   # no level fields with fewer than two frames
                 frame["transmission"] = fields["files"][row["file"]]
             if dark_for.get(f["exposure_s"]):
                 frame["dark"] = dark_for[f["exposure_s"]]
