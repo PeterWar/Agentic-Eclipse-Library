@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**Both connectors: a short exposure is no longer left out because its light "does not follow the other frames".**
+Found with twelve photos of one exposure ladder of 2026 under a clear sky (1/2000 s to 1 s): the 1/1000 s photo was
+left out with *gain 1.17, scatter 22 %*. The light of each photo is measured on a grid of cells around the Sun, and
+the noise floor was asked of each pixel before taking the cell's median. Where a short exposure's corona is near the
+floor, only the pixels that the noise lifted above it were kept, and their median read up to a third too bright (a
+cell with a true median of 20 DN read 37 DN). The floor is now asked of the cell's median (`photometry_grid` in
+`python/ael_auto.py`). On those photos the measured gains of the two shortest exposures go from 1.46 and 1.17 to
+0.99 and 0.98, and all twelve are stacked. Not yet run again on the other sets of the validation.
+
 **Both connectors: a run that keeps a single photo ends with a result, not with `Error: 'files'`.** Reported by a
 user: twelve photos of the 2024 totality taken through cloud. The cloud's own texture changes from one photo to the
 next, the corona's does not show through it, and eleven photos could not be registered on the corona. The engine

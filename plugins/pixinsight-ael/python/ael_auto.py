@@ -632,12 +632,15 @@ GRID_THETA = 16
 def photometry_grid(green, saturated, moon, exposure, matrix, centre, radius, levels) -> dict:
     """The corona of one frame on a coarse grid of the canvas (24 radii from 1.15 to 5 solar radii, log spaced, by 16
     position angles), through the frame's final placement ``matrix`` (canvas -> frame, full resolution): the median
-    DN/s of its pixels that are neither saturated nor near the top of the range (non-linear), above the noise floor
-    and outside the frame's own Moon (half-resolution ``moon``)."""
+    DN/s of its pixels that are neither saturated nor near the top of the range (non-linear) and outside the frame's
+    own Moon (half-resolution ``moon``), in the cells whose median is above the noise floor. The floor is asked of the
+    cell, not of each pixel: a short exposure whose corona is near the floor would keep only the pixels that the noise
+    lifted above it, and their median reads up to a third too bright."""
     h, w = green.shape
     yy, xx = np.mgrid[:h, :w].astype(np.float64)
     span = levels["white"] - levels["black"]
-    good = np.isfinite(green) & ~saturated & (green > 0.002 * span) & (green < 0.8 * LINEARITY_FRACTION * span)
+    good = np.isfinite(green) & ~saturated & (green < 0.8 * LINEARITY_FRACTION * span)
+    floor = 0.002 * span / exposure
     good &= np.hypot(xx - moon["xy"][0], yy - moon["xy"][1]) > moon["r"] * 1.03 + 3
     m = np.asarray(matrix, np.float64)
     inverse = np.linalg.inv(np.vstack([m, [0.0, 0.0, 1.0]]))[:2]
@@ -654,7 +657,8 @@ def photometry_grid(green, saturated, moon, exposure, matrix, centre, radius, le
     cell, values = cell[order], values[order]
     starts = np.flatnonzero(np.r_[True, cell[1:] != cell[:-1]])
     ends = np.r_[starts[1:], len(cell)]
-    return {int(cell[a]): float(np.median(values[a:b])) for a, b in zip(starts, ends) if b - a >= 30}
+    medians = {int(cell[a]): float(np.median(values[a:b])) for a, b in zip(starts, ends) if b - a >= 30}
+    return {c: v for c, v in medians.items() if v > floor}
 
 
 def level_blocks(green, saturated, moon, exposure, levels) -> tuple:
