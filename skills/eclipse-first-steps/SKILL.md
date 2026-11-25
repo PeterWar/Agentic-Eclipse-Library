@@ -46,7 +46,9 @@ middle of totality, third contact, or one frame. Do not choose for them. Then:
    - keep their Moon and take there the corona of the frames a few seconds away, up to their own limb
      (`stack.empty_pixels: "fill"`). It is observed light, blurred by the limb, marked in `limb_fill.npy` and
      declared in the receipt: an artistic licence, to be said in the caption. Show the Moon at its true size with
-     `"moon_margin_px": 0` in the filters recipe;
+     `"moon_margin_px": 0` in the filters recipe. The filled pixels are darker than the corona beside them (the
+     limb takes about a quarter of the light at 1 px) and a detail filter can draw a line there: look at the
+     first pixels beside the Moon in each filter layer and tell the user what you see (`docs/DEVELOP.md`);
    - keep their Moon and leave the band without data (`"keep"`): the 2 px margin that `ael filters` keeps
      around the Moon hides it, and the Moon is drawn that much larger.
 3. `ael stack` stops with this same advice when `stack.base_instant` is missing, or when it finds empty pixels and

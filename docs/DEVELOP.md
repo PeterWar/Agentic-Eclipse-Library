@@ -66,7 +66,15 @@ normalised interpolation. No reconstruction is made where every exposure clips.
   frame. `"stop"` (default): nothing is stacked and the message says what to tell the user. `"keep"`: those
   pixels stay without data (`empty.npy`). `"fill"`: they take the corona of the frames that show them beside
   their own limb, from `fill_min_distance_px` of it (0): observed light blurred by the limb (`limb_fill.npy`).
-  Pixels that every frame has under its Moon cannot be filled. `ael coverage --config stack.json` prints the
+  Pixels that every frame has under its Moon cannot be filled.
+  **The filled pixels are darker than the corona beside them, and `"fill"` does not correct it.** The limb takes
+  light from the pixels next to it (2026 train, measured where later frames give the truth: half at the limb, a
+  quarter at 1 px, a tenth at 2 px), and a detail filter draws a line along that step. Look at the first pixels
+  beside the Moon in every filter layer before delivering, and say what you see. Dividing that loss out needs
+  each frame's own limb to a fifth of a pixel, lunar relief included: with a circle or an ellipse the loss at
+  1 px went from 0.55 to 0.84 between 15-degree sectors; with the relief, from 0.72 to 0.79. It also needs the
+  limb of each colour (a low Sun shifts the red and the blue Moon by half a pixel) and the camera's own colour
+  matrix, not a fitted one. The library does not do this yet. `ael coverage --config stack.json` prints the
   table of base instants without reading a pixel: run it first.
 - `canvas`: `"union"` (default) or `"reference"`; no inferred crop or new field choice.
 - `taper_start`: begin saturation taper at this fraction of the linear ceiling (.8).

@@ -18,7 +18,9 @@ limb.
   in every frame, and says how many pixels, where, which base instant leaves the fewest, and the two other ways
   out; `"keep"` leaves them without data, as 1.5.0 did (`empty.npy`); `"fill"` takes there the corona of the frames
   that show those pixels beside their own limb (`limb_fill.npy`): observed light, blurred by the limb, declared.
-  What every frame has under its Moon cannot be filled and is counted apart.
+  What every frame has under its Moon cannot be filled and is counted apart. The filled pixels keep the loss of
+  light of the limb (a quarter at 1 px): `docs/DEVELOP.md` says what a filter does with it and what dividing it
+  out takes (each frame's limb with the lunar relief, per colour), as measured on the 2026 train.
 - `ael coverage --config stack.json` prints the table of base instants from the geometry alone (no pixel is read).
   On the 67 frames of the 2026 train, with a guard of 2 px: the first instant leaves 2 865 px (a band 2 px wide
   along half the limb), the middle 199 px (two arcs of 20 degrees where the limb slides sideways).
