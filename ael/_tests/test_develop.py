@@ -71,7 +71,7 @@ def _recipe(root,two_bands=False):
         frames.append(dict(path=p.name,kind='rgb',iso=100,exposure_s=t,black=512,white=2000,
              reference_to_input=[[1,0,0],[0,1,0]],moon_xy=[44,34],moon_radius_px=10,cirrus_fraction=0))
     cfg=dict(geometry=dict(shape=[70,90],sun_xy=[44,34],sun_radius_px=10,moon_xy=[44,34],moon_radius_px=10),
-             frames=frames,stack=dict(moon_guard_px=0,limb_fade_px=4,band_sigma_px=3 if two_bands else 0))
+             frames=frames,stack=dict(moon_guard_px=0,limb_fade_px=4,band_sigma_px=3 if two_bands else 0,base_instant='middle',empty_pixels='keep'))
     p=root/'config.json'; p.write_text(json.dumps(cfg))
     return p,cfg,rgb
 
@@ -210,7 +210,7 @@ def test_two_band_cirrus_weighting_preserves_fine_detail():
                 reference_to_input=[[1,0,0],[0,1,0]],moon_xy=[-50,-50],moon_radius_px=5,
                 cirrus_fraction=.3 if i else .001))
         cfg=dict(frames=frames,geometry=dict(shape=[100,140],sun_xy=[-50,-50],sun_radius_px=5),
-                 stack=dict(band_sigma_px=3,gain_e_per_dn=10,read_noise_dn=0))
+                 stack=dict(band_sigma_px=3,gain_e_per_dn=10,read_noise_dn=0,base_instant='middle',empty_pixels='keep'))
         p=root/'recipe.json'; p.write_text(json.dumps(cfg))
         stack_from_config(p,root/'two',progress=lambda *_:None)
         cfg['stack']['band_sigma_px']=0;p.write_text(json.dumps(cfg))

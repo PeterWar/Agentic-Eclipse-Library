@@ -1131,6 +1131,7 @@ def run_master(cfg: dict) -> dict:
     recipe = {"geometry": json.loads(geometry.to_json()),
               "frames": frames, "stack": {"canvas": "reference", "taper_start": 0.8,
               "moon_guard_px": 2, "limb_fade_px": 4, "band_sigma_px": 0,
+              "base_instant": "middle", "empty_pixels": "keep",
               "hot_pixels": {"enabled": False}}, "note": "PixInsight automated metadata and measured registration"}
     recipe_path = out / "stack_recipe.json"
     recipe_path.write_text(json.dumps(recipe, indent=1, ensure_ascii=False), encoding="utf-8")

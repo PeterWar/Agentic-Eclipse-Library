@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+**The base instant: the stack asks which Moon the picture shows, and says what that choice leaves without data.**
+During totality the Moon crosses the Sun (28.5 px in 105 s on a 2026 train), so a picture shows the Moon of one
+instant, with its prominences and beads; the corona comes from every frame, each outside its own Moon. On the side
+the Moon is moving towards, the corona beside that Moon is shown only by the frames taken before the Moon got there.
+With the Moon of second contact there are none, and a band along half the limb is left that no frame shows clear of
+its own limb. Found on the 2026 image: the picture drew the Moon of second contact, the chain took as its limb the
+one of four seconds later, and whatever filled the gap between them came back in every version as a line beside the
+limb.
+
+- `ael stack` needs `stack.base_instant` (`"first"`, `"middle"`, `"last"`, a frame, a place along the Moon's
+  path or a Moon). Without it nothing is stacked and the message tells the agent to **ask the user**. The Moon of
+  the base instant goes to `geometry.json`. Recipes written for 1.5.0 stop with that message: add the key.
+- `stack.empty_pixels`: `"stop"` (default) stops when corona beside the base Moon is within the guard of the limb
+  in every frame, and says how many pixels, where, which base instant leaves the fewest, and the two other ways
+  out; `"keep"` leaves them without data, as 1.5.0 did (`empty.npy`); `"fill"` takes there the corona of the frames
+  that show those pixels beside their own limb (`limb_fill.npy`): observed light, blurred by the limb, declared.
+  What every frame has under its Moon cannot be filled and is counted apart.
+- `ael coverage --config stack.json` prints the table of base instants from the geometry alone (no pixel is read).
+  On the 67 frames of the 2026 train, with a guard of 2 px: the first instant leaves 2 865 px (a band 2 px wide
+  along half the limb), the middle 199 px (two arcs of 20 degrees where the limb slides sideways).
+- **Both connectors take the middle of the Moon's path over the chosen frames as the base instant** and do not ask.
+  Their lunar disc is now that Moon; until now it was a disc that covered every position of the Moon (wider by
+  half its motion), and the filters left out the whole band the Moon swept. Not yet run on real photos inside
+  Photoshop or PixInsight.
+- Tests: `ael/_tests/test_base_instant.py` (four cases with known truth).
+
 **Both connectors: a short exposure is no longer left out because its light "does not follow the other frames".**
 Found with twelve photos of one exposure ladder of 2026 under a clear sky (1/2000 s to 1 s): the 1/1000 s photo was
 left out with *gain 1.17, scatter 22 %*. The light of each photo is measured on a grid of cells around the Sun, and

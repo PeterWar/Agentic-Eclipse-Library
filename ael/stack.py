@@ -6,6 +6,7 @@ cloud fitting, registration guess or saturation reconstruction is hidden here.
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -205,11 +206,207 @@ def resample_frame(value, ratio, pattern, x, y, *, hot=None, taper_start=.8):
     return result, support, geometric, taper
 
 
+# The base instant. During the totality the Moon crosses the Sun, so a picture shows the Moon of ONE instant: its disc,
+# and the prominences and beads beside it. The corona comes from every frame, each one outside its own Moon. Beside the
+# base Moon, on the side it is moving towards, only the frames taken before the Moon got there show the corona; when the
+# base is the first instant (or the last) there are none, and a band is left that no frame shows clear of its own limb.
+BASE_CHOICES = {'first': 0.0, 'middle': 0.5, 'last': 1.0}
+
+
+def moon_track(frames, matrices):
+    """Every frame's Moon on the reference canvas: centres (n,2) and radii (n,). ``reference_to_input`` takes reference
+    pixel centres to input ones, so a Moon measured on a frame goes back through its inverse."""
+    centres, radii = [], []
+    for f, m in zip(frames, matrices):
+        a = np.vstack([np.asarray(m, np.float64), [0, 0, 1]])
+        centres.append(np.linalg.solve(a, [float(f['moon_xy'][0]), float(f['moon_xy'][1]), 1.0])[:2])
+        radii.append(float(f['moon_radius_px']) / np.sqrt(abs(np.linalg.det(a[:2, :2]))))
+    return np.array(centres), np.array(radii)
+
+
+def _track(frames, centres):
+    """The two farthest Moons of the frames, the earlier first (capture ``time_s`` when every frame has it, else the
+    order of the recipe), the length between them and every frame's place along that line (0 first, 1 last)."""
+    order = [float(f['time_s']) for f in frames] if all('time_s' in f for f in frames) else list(range(len(frames)))
+    gaps = np.hypot(centres[:, None, 0] - centres[None, :, 0], centres[:, None, 1] - centres[None, :, 1])
+    i, j = (int(v) for v in np.unravel_index(int(np.argmax(gaps)), gaps.shape))
+    if order[i] > order[j]:
+        i, j = j, i
+    a, b, length = centres[i], centres[j], float(gaps[i, j])
+    place = (centres - a) @ (b - a) / length ** 2 if length > 0 else np.zeros(len(centres))
+    return a, b, length, place
+
+
+def resolve_base(setting, frames, centres, radii):
+    """The Moon of the base instant on the reference canvas: ``dict(xy, radius_px, position, how)``.
+
+    ``setting``: ``"first"``, ``"middle"`` or ``"last"`` (of the Moon's path over the frames), ``{"frame": name or
+    index}``, ``{"position": p}`` (0 the first Moon, 1 the last; outside 0..1 the path is prolonged) or ``{"moon_xy":
+    [x, y]}`` in reference pixels, with ``"moon_radius_px"`` if it is not the frames' median radius."""
+    a, b, length, place = _track(frames, centres)
+    radius = float(np.median(radii))
+    names = [Path(str(f['path'])).name for f in frames]
+    if isinstance(setting, str) and setting in BASE_CHOICES:
+        p = BASE_CHOICES[setting]
+        return dict(xy=(a + p * (b - a)).tolist(), radius_px=radius, position=p,
+                    how=f'the {setting} of the Moon\'s path over the frames')
+    if isinstance(setting, dict) and set(setting) == {'frame'}:
+        k = setting['frame']
+        if isinstance(k, str):
+            if names.count(k) != 1:
+                raise ValueError(f'base_instant frame {k!r} is not the name of exactly one frame')
+            k = names.index(k)
+        if isinstance(k, bool) or not isinstance(k, int) or not 0 <= k < len(frames):
+            raise ValueError('base_instant frame must be a file name or an index of the frames')
+        return dict(xy=centres[k].tolist(), radius_px=float(radii[k]), position=float(place[k]),
+                    how=f'the Moon of frame {names[k]}')
+    if isinstance(setting, dict) and set(setting) == {'position'}:
+        p = float(setting['position'])
+        if not np.isfinite(p):
+            raise ValueError('base_instant position must be finite')
+        return dict(xy=(a + p * (b - a)).tolist(), radius_px=radius, position=p,
+                    how=f'{p:.3g} of the way from the first Moon of the frames to the last')
+    if isinstance(setting, dict) and 'moon_xy' in setting and set(setting) <= {'moon_xy', 'moon_radius_px'}:
+        xy = np.asarray(setting['moon_xy'], np.float64)
+        r = float(setting.get('moon_radius_px', radius))
+        if xy.shape != (2,) or not np.isfinite(xy).all() or not np.isfinite(r) or r <= 0:
+            raise ValueError('base_instant moon_xy needs two finite coordinates and a positive radius')
+        return dict(xy=xy.tolist(), radius_px=r, position=float((xy - a) @ (b - a) / length ** 2) if length > 0 else 0.0,
+                    how='a Moon declared in the recipe (reference pixels)')
+    raise ValueError('base_instant must be "first", "middle", "last", {"frame": name or index}, {"position": p} or '
+                     '{"moon_xy": [x, y]}')
+
+
+def base_coverage(centres, radii, base, guard, *, sectors=36, maps=False):
+    """Corona beside the base Moon that no frame shows clear of its own limb, from the geometry alone (every frame is
+    taken to cover the surroundings of the Moon; the stack counts again on the data).
+
+    ``empty_pixels``: outside the base Moon and within ``guard`` px of the limb in every frame. ``never_observed_pixels``:
+    those that every frame has under its Moon, which nothing can fill. ``arcs_deg``: where, in degrees clockwise from the
+    top of the image around the base Moon. With ``maps`` the boolean maps and the distance to the base limb come too,
+    over ``box_xyxy`` (reference pixels, end excluded)."""
+    (bx, by), br, m = base['xy'], float(base['radius_px']), float(guard) + 8
+    x0 = int(np.floor(min(float((centres[:, 0] - radii).min()), bx - br) - m))
+    x1 = int(np.ceil(max(float((centres[:, 0] + radii).max()), bx + br) + m)) + 1
+    y0 = int(np.floor(min(float((centres[:, 1] - radii).min()), by - br) - m))
+    y1 = int(np.ceil(max(float((centres[:, 1] + radii).max()), by + br) + m)) + 1
+    yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+    dmax = np.full(yy.shape, -np.inf, np.float32)
+    for (mx, my), r in zip(centres, radii):
+        np.maximum(dmax, np.hypot(xx - np.float32(mx), yy - np.float32(my)) - np.float32(r), out=dmax)
+    dbase = np.hypot(xx - np.float32(bx), yy - np.float32(by)) - np.float32(br)
+    empty = (dbase > 0) & (dmax <= guard)
+    never = (dbase > 0) & (dmax <= 0)
+    angle = np.degrees(np.arctan2(xx - np.float32(bx), -(yy - np.float32(by)))) % 360
+    hit = np.bincount((angle[empty] / (360 / sectors)).astype(int) % sectors, minlength=sectors) > 0
+    arcs = []
+    if hit.all():
+        arcs = [[0.0, 360.0]]
+    elif hit.any():
+        start = next(k for k in range(sectors) if hit[k] and not hit[k - 1])
+        k = 0
+        while k < sectors:
+            if hit[(start + k) % sectors]:
+                n = 1
+                while hit[(start + k + n) % sectors]:
+                    n += 1
+                arcs.append([(start + k) % sectors * 360.0 / sectors, (start + k + n) % sectors * 360.0 / sectors])
+                k += n
+            else:
+                k += 1
+    out = dict(empty_pixels=int(empty.sum()), never_observed_pixels=int(never.sum()),
+               max_width_px=round(float(dbase[empty].max()), 2) if empty.any() else 0.0, arcs_deg=arcs,
+               box_xyxy=[x0, y0, x1, y1])
+    if maps:
+        out.update(empty=empty, never=never, distance_to_base_limb=dbase)
+    return out
+
+
+def coverage_table(frames, centres, radii, guard, steps=11):
+    """What every base instant along the Moon's path would leave without clean data, and the best one (the fewest
+    empty pixels; among equals, the nearest to the middle)."""
+    rows = []
+    for p in np.linspace(0, 1, steps):
+        c = base_coverage(centres, radii, resolve_base({'position': float(p)}, frames, centres, radii), guard)
+        rows.append(dict(position=round(float(p), 3), empty_pixels=c['empty_pixels'],
+                         never_observed_pixels=c['never_observed_pixels'], max_width_px=c['max_width_px']))
+    best = min(rows, key=lambda r: (r['empty_pixels'], abs(r['position'] - .5)))
+    return rows, best
+
+
+def _name(position):
+    return {0.0: '"first"', 0.5: '"middle"', 1.0: '"last"'}.get(position, '{"position": %g}' % position)
+
+
+def _ask_base(frames, centres, radii, guard):
+    rows, best = coverage_table(frames, centres, radii, guard)
+    length = _track(frames, centres)[2]
+    show = [r for r in rows if r['position'] in (0.0, 0.5, 1.0)]
+    return ('stack.base_instant is missing. ASK THE USER before stacking: which instant of the eclipse is the base of the '
+            'picture? Its Moon, prominences and beads are the ones the picture shows; the corona comes from every frame. '
+            'Then set stack.base_instant to "first", "middle" or "last" (of the Moon\'s path over the frames), '
+            '{"frame": <file name>}, {"position": p} (0 the first Moon, 1 the last) or {"moon_xy": [x, y]} in reference '
+            f'pixels. Over these frames the Moon moves {length:.1f} px; corona beside the limb left without clean data: ' +
+            ', '.join(f"{_name(r['position'])} {r['empty_pixels']} px" for r in show) +
+            f"; the fewest with {_name(best['position'])} ({best['empty_pixels']} px). "
+            '`python -m ael coverage --config <recipe>` prints the whole table without stacking.')
+
+
+def _ask_empty(frames, centres, radii, guard, base, found):
+    best = coverage_table(frames, centres, radii, guard)[1]
+    arcs = ', '.join(f'{a:.0f}-{b:.0f}' for a, b in found['arcs_deg'])
+    never = found['never_observed_pixels']
+    return (f"With {base['how']} as the base instant, {found['empty_pixels']} pixels of corona beside the Moon have no clean "
+            f"data: a band up to {found['max_width_px']:.1f} px wide at {arcs} degrees clockwise from the top of the image. "
+            f"No frame shows them farther than {guard:g} px from its own limb. TELL THE USER and let them choose: "
+            + (f"(1) another base instant: {_name(best['position'])} leaves {best['empty_pixels']} px; "
+               if best['empty_pixels'] < found['empty_pixels'] else
+               '(1) no other base instant along the Moon\'s path leaves fewer; ') +
+            '(2) keep this Moon and take there the corona of the frames that show those pixels beside their own limb, a '
+            'few seconds away (stack.empty_pixels: "fill"): observed light, blurred by the limb, declared in the receipt' +
+            (f'; {never} of them are under the Moon in every frame and stay without data' if never else '') +
+            '; (3) keep this Moon and leave them without data (stack.empty_pixels: "keep").')
+
+
+def coverage_from_config(config_path):
+    """The table of base instants for a stack recipe, without reading a pixel: run it before stacking and show it to
+    the user, who chooses the base instant."""
+    config_path = Path(config_path).resolve()
+    cfg = json.loads(config_path.read_text())
+    frames = cfg['frames']
+    if not frames:
+        raise ValueError('frames cannot be empty')
+    settings = cfg.get('stack', {})
+    guard = float(settings.get('moon_guard_px', 2))
+    centres, radii = moon_track(frames, [affine(f['reference_to_input']) for f in frames])
+    rows, best = coverage_table(frames, centres, radii, guard)
+    report = dict(frames=len(frames), lunar_motion_px=round(_track(frames, centres)[2], 2), moon_guard_px=guard,
+                  base_instants=rows, fewest_empty_pixels=dict(base_instant=json.loads(_name(best['position'])), **best))
+    if 'base_instant' in settings:
+        base = resolve_base(settings['base_instant'], frames, centres, radii)
+        report['recipe'] = dict(base_instant=base, empty_pixels_policy=settings.get('empty_pixels', 'stop'),
+                                **base_coverage(centres, radii, base, guard))
+        report['advice'] = (_ask_empty(frames, centres, radii, guard, base, report['recipe'])
+                            if report['recipe']['empty_pixels'] else
+                            f"With {base['how']} as the base instant no pixel of corona beside the Moon is left "
+                            'without clean data.')
+    else:
+        report['advice'] = _ask_base(frames, centres, radii, guard)
+    return report
+
+
 def stack_from_config(config_path, out_dir, *, progress=print):
     """Run a frozen stack recipe. Relative paths resolve against the JSON file.
 
     Single optical train/ISO only. Mixed optics must be distortion-corrected
     before input; no free affine can replace a calibrated distortion model.
+
+    ``stack.base_instant`` is required: the instant whose Moon the picture shows (see :func:`resolve_base`); ask the
+    user. ``stack.empty_pixels`` says what to do when corona beside that Moon is left without clean data: ``"stop"``
+    (default: nothing is stacked and the message says what to tell the user), ``"keep"`` (they stay without data) or
+    ``"fill"`` (the corona of the frames that show them beside their own limb, from ``fill_min_distance_px`` of it,
+    0 by default: observed light blurred by the limb, marked in ``limb_fill.npy``). The Moon of the base instant goes
+    to ``geometry.json``; ``empty.npy`` marks what is left without data beside it.
     """
     config_path = Path(config_path).resolve(); base = config_path.parent
     cfg = json.loads(config_path.read_text())
@@ -228,10 +425,10 @@ def stack_from_config(config_path, out_dir, *, progress=print):
         raise ValueError('solar geometry must be finite with a positive radius')
     settings = cfg.get('stack', {})
     keys(settings, 'canvas taper_start handover band_sigma_px clouds hot_pixels defects moon_guard_px limb_fade_px '
-                   'gain_e_per_dn read_noise_dn', 'stack')
+                   'gain_e_per_dn read_noise_dn base_instant empty_pixels fill_min_distance_px', 'stack')
     for f in frames:
         keys(f, 'path kind pattern iso train exposure_s black white dark flat transmission background flux_scale '
-             'linearity_fraction reference_to_input moon_xy moon_radius_px cirrus_fraction note', 'frame')
+             'linearity_fraction reference_to_input moon_xy moon_radius_px cirrus_fraction time_s note', 'frame')
     canvas = settings.get('canvas', 'union')
     if canvas not in ('union', 'reference'):
         raise ValueError('canvas must be union or reference')
@@ -259,6 +456,23 @@ def stack_from_config(config_path, out_dir, *, progress=print):
     fade = float(settings.get('limb_fade_px', 4))
     if not np.isfinite([gain, noise, guard, fade]).all() or gain <= 0 or min(noise, guard) < 0 or fade <= 0:
         raise ValueError('finite gain >0, read noise >=0, moon guard >=0 and limb fade >0 required')
+    for f in frames:
+        if 'moon_xy' not in f or 'moon_radius_px' not in f or len(f['moon_xy']) != 2 or \
+                not np.isfinite([*f['moon_xy'], f['moon_radius_px']]).all() or float(f['moon_radius_px']) <= 0:
+            raise ValueError('each frame needs its native moon_xy and moon_radius_px')
+    policy = settings.get('empty_pixels', 'stop')
+    if policy not in ('stop', 'keep', 'fill'):
+        raise ValueError('empty_pixels must be stop, keep or fill')
+    fill_from = float(settings.get('fill_min_distance_px', 0))
+    if not np.isfinite(fill_from) or not 0 <= fill_from <= guard:
+        raise ValueError('fill_min_distance_px must lie between 0 and moon_guard_px')
+    centres, radii = moon_track(frames, matrices)
+    if 'base_instant' not in settings:
+        raise ValueError(_ask_base(frames, centres, radii, guard))
+    moon = resolve_base(settings['base_instant'], frames, centres, radii)
+    planned = base_coverage(centres, radii, moon, guard)
+    if planned['empty_pixels'] and policy == 'stop':
+        raise ValueError(_ask_empty(frames, centres, radii, guard, moon, planned))
     if settings.get('clouds', False):
         if band_sigma <= 0 or any(not isinstance(f.get('transmission'), str) or
                                   'background' not in f or 'cirrus_fraction' not in f for f in frames):
@@ -349,6 +563,13 @@ def stack_from_config(config_path, out_dir, *, progress=print):
     y, x = np.mgrid[:h,:w].astype(np.float32)
     x += origin[0]; y += origin[1]
     frame_reports = []
+    # The surroundings of the Moon on the canvas, where the base instant is judged (and filled, if asked).
+    bx0, by0, bx1, by1 = planned['box_xyxy']
+    box = (slice(min(max(by0-origin[1], 0), h), min(max(by1-origin[1], 0), h)),
+           slice(min(max(bx0-origin[0], 0), w), min(max(bx1-origin[0], 0), w)))
+    fill = None
+    if policy == 'fill':
+        fill = [np.zeros(numerator[box].shape, np.float64), np.zeros(denominator[box].shape, np.float64)]
     for index, (f, matrix) in enumerate(zip(frames, matrices)):
         progress(f"stack {index+1}/{len(frames)}: {Path(f['path']).name}")
         value, ratio, pat = _prepare(f, base)
@@ -357,6 +578,11 @@ def stack_from_config(config_path, out_dir, *, progress=print):
         rgb, support, footprint, taper = resample_frame(value, ratio, pat, xx, yy, hot=hot,
                                                        taper_start=taper_start)
         d = np.hypot(xx-f['moon_xy'][0], yy-f['moon_xy'][1])-float(f['moon_radius_px'])
+        if fill is not None:
+            # This frame's corona up to its own limb, kept apart: it only goes where the stack is left with nothing.
+            fw = np.where((support[box] >= .5) & (d[box] > fill_from),
+                          support[box]*taper[box]*smoothstep(d[box], fill_from, guard+fade), 0)*float(f['exposure_s'])
+            fill[0] += fw[...,None]*np.nan_to_num(rgb[box]); fill[1] += fw
         support = np.where(d > guard, support, 0)
         distance = np.maximum(distance, np.where(footprint >= .5, d, -np.inf))
         # The support threshold NEVER contains the limb ramp or exposure taper.
@@ -393,9 +619,25 @@ def stack_from_config(config_path, out_dir, *, progress=print):
     result[~valid] = np.nan
     result = result.astype(np.float32)
     alpha = np.where(valid, smoothstep(distance, guard, guard+fade), 0).astype(np.float32)
+    # The base instant on the data: what is left without clean data beside its Moon and, if asked, the corona that the
+    # frames show there beside their own limb.
+    yb, xb = np.mgrid[box[0], box[1]].astype(np.float32)
+    dbase = np.hypot(xb+origin[0]-moon['xy'][0], yb+origin[1]-moon['xy'][1])-moon['radius_px']
+    empty_box = (dbase > 0) & ~valid[box] & (footprint_sum[box] > 0)
+    found = int(empty_box.sum()); filled = np.zeros_like(empty_box)
+    if fill is not None:
+        filled = empty_box & (fill[1] > 0)
+        result[box][filled] = (fill[0][filled]/fill[1][filled][:,None]).astype(np.float32)
+        valid[box] |= filled
+        alpha[box] = np.where((dbase > 0) & valid[box], 1, alpha[box])
+    empty = np.zeros((h,w), bool); empty[box] = empty_box & ~filled
+    limb_fill = np.zeros((h,w), bool); limb_fill[box] = filled
+    outgeo = dataclasses.replace(outgeo, moon_xy=(moon['xy'][0]-origin[0], moon['xy'][1]-origin[1]),
+                                 moon_radius_px=moon['radius_px'])
     files = {}
     for name, a in [('linear', result), ('valid', valid), ('support', support_sum),
-                    ('coverage', footprint_sum), ('weight', denominator.astype(np.float32)), ('alpha', alpha)]:
+                    ('coverage', footprint_sum), ('weight', denominator.astype(np.float32)), ('alpha', alpha),
+                    ('empty', empty), ('limb_fill', limb_fill)]:
         p = out/f'{name}.npy'; np.save(p,a); files[name] = p
     files['tiff'] = io.save_tiff(out/'linear.tif', result, description='Linear sensor RGB in DN/s; invalid pixels NaN')
     outgeo.to_json(out/'geometry.json'); files['geometry'] = out/'geometry.json'
@@ -405,15 +647,25 @@ def stack_from_config(config_path, out_dir, *, progress=print):
         for key in ('black','white','dark','flat','transmission','background'):
             if isinstance(f.get(key),str): inputs[f'{key}_{n}'] = _path(base,f[key])
     colour = np.nanmedian(result[valid],axis=0) if valid.any() else np.zeros(3)
-    gates = {'observed_support': bool(valid.any()), 'nothing_outside_data': bool(np.isnan(result[~valid]).all())}
+    gates = {'observed_support': bool(valid.any()), 'nothing_outside_data': bool(np.isnan(result[~valid]).all()),
+             'no_empty_pixels_beside_base_moon': not bool(empty.any())}
+    base_report = dict(moon, canvas_xy=list(outgeo.moon_xy), empty_pixels_policy=policy, planned_from_geometry=planned,
+                       empty_pixels_found=found, filled_from_frames_beside_their_limb=int(filled.sum()),
+                       empty_pixels_left=int(empty.sum()))
     receipt = io.write_receipt(out/'receipt.json', product='linear stack', inputs=inputs, outputs=files,
         parameters=dict(recipe=cfg, canvas=canvas, origin_reference_xy=origin, frames=frame_reports,
+                        base_instant=base_report,
                         hot_pixels_per_plane=[] if hot is None else [int(a.sum()) for a in hot],
                         defects=settings.get('defects'),
                         median_rgb_dn_per_s=colour.tolist(), colour_region='all valid pixels, unbalanced sensor RGB'),
         gates=gates, notes='One train/ISO. Frozen registration and calibrations. No automatic cloud fitting. '
         'Coverage is geometric, support excludes saturation. No saturated-pixel reconstruction. '
-        'No absolute photometry, uncertainty budget or scientific validation implied.')
+        'No absolute photometry, uncertainty budget or scientific validation implied. '
+        'The Moon in geometry.json is the one of the base instant. empty.npy: corona beside it left without data. '
+        'limb_fill.npy: corona taken from frames that show it within the guard of their own limb (blurred by the limb).')
     if not valid.any():
         raise ValueError(f'no observed output pixels; diagnostics retained at {receipt}')
-    return dict(files={k:str(v) for k,v in files.items()},receipt=str(receipt),shape=shape)
+    return dict(files={k:str(v) for k,v in files.items()},receipt=str(receipt),shape=shape,
+                base_instant={k: base_report[k] for k in ('how', 'position', 'canvas_xy', 'radius_px', 'empty_pixels_policy',
+                                                          'empty_pixels_found', 'filled_from_frames_beside_their_limb',
+                                                          'empty_pixels_left')})

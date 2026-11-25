@@ -1685,16 +1685,14 @@ def run_auto(cfg: dict) -> dict:
             if flat_path:
                 frame["flat"] = flat_path
             frames.append(frame)
-        # The Moon on the canvas: frame i's Moon sits at moon_i - shift_i. The filters leave out the band that the Moon
-        # sweeps across the corona during the frames (it mixes frames there): a disc that covers every position.
+        # The Moon on the canvas: frame i's Moon sits at moon_i - shift_i. The picture shows the Moon of ONE instant, the
+        # base instant: here the middle of the Moon's path over the frames, where the corona beside the limb is covered
+        # by the frames of before on one side and by those of after on the other (``ael.stack``: base_instant). What is
+        # left within the guard of every limb, near the two points where the limb slides sideways, lies under the
+        # margin that the filters keep around the Moon.
         canvas_moons = np.array([row["canvas_moon"] for row in rows])
         moon_r = decision["moon_radius_px"]
         far = max((float(np.hypot(*(a - b))) for a in canvas_moons for b in canvas_moons), default=0.0)
-        pair = max(((a, b) for a in canvas_moons for b in canvas_moons), key=lambda ab: float(np.hypot(*(ab[0] - ab[1]))))
-        swept_xy = ((pair[0] + pair[1]) / 2).tolist()
-        # On a straight lunar motion every centre lies between the two farthest ones, within far/2 of their middle; when
-        # the frames go by their corona alone the centres need not be in line, and the disc must still cover each one.
-        reach = max([far / 2] + [float(np.hypot(*(c - np.asarray(swept_xy)))) for c in canvas_moons])
         shape = tuple(analysis["shape"])
         date = reference["time"].strftime("%Y-%m-%d") if reference["time"] else "unknown date"
         note = (f"Measured on the RAW files by the AEL {name} connector. Sun: {decision['sun']['how']}; radius: "
@@ -1713,6 +1711,7 @@ def run_auto(cfg: dict) -> dict:
         recipe = {"geometry": json.loads(stack_geometry.to_json()), "frames": frames,
                   "stack": {"canvas": "reference", "taper_start": taper, "handover": HANDOVER,
                             "moon_guard_px": 2, "limb_fade_px": 4,
+                            "base_instant": "middle", "empty_pixels": "keep",
                             "band_sigma_px": 0,
                             "hot_pixels": {"enabled": True, "dithered": True, "by_exposure": True,
                                            "gain_e_per_dn": 1e6}
@@ -1740,11 +1739,11 @@ def run_auto(cfg: dict) -> dict:
         progress("Filters", 0, len(chosen))
         filter_geometry = EclipseGeometry.from_json(stacked["files"]["geometry"])
         filter_geometry = EclipseGeometry(shape=filter_geometry.shape, sun_xy=filter_geometry.sun_xy,
-                                          sun_radius_px=filter_geometry.sun_radius_px, moon_xy=tuple(swept_xy),
-                                          moon_radius_px=moon_r + reach + 1.0, north_deg=0.0, mirrored=False,
-                                          note=note + f" Lunar disc for the filters: every position of the Moon during "
-                                                      f"the frames ({far:.1f} px of motion), so that the band the Moon "
-                                                      f"swept enters no filter.")
+                                          sun_radius_px=filter_geometry.sun_radius_px, moon_xy=filter_geometry.moon_xy,
+                                          moon_radius_px=filter_geometry.moon_radius_px, north_deg=0.0, mirrored=False,
+                                          note=note + f" Lunar disc: the Moon of the base instant, the middle of its "
+                                                      f"path over the frames ({far:.1f} px of motion); beside it the "
+                                                      f"corona comes from the frames that show it clear of their limb.")
         filter_geometry_path = work / "geometry_filters.json"
         filter_geometry.to_json(filter_geometry_path)
         colour = daylight_colour(Path(reference["path"]))

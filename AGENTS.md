@@ -16,6 +16,9 @@ If the goal is explicit, use it without asking again. Ask only for information n
 For an explicit RAW-to-Photoshop task, inspect the files, calibrate where supported, stack in linear
 light, create a layered 16-bit project and start with the requested filters (three by default).
 Follow `skills/eclipse-first-steps/SKILL.md`; the learning checks are in `docs/FIELD_LESSONS.md`.
+Before stacking, ask the user which instant of the eclipse is the base of the picture (the Moon, prominences and
+beads it shows) and run `ael coverage`: if corona beside that Moon is left without data, say so and let the user
+choose another instant or keep theirs with the corona of the frames a few seconds away (`empty_pixels: "fill"`).
 
 ## What you can do with it
 

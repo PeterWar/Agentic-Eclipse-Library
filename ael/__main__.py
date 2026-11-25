@@ -21,6 +21,10 @@ def main(argv=None):
         parser = sub.add_parser(command, help=help_text)
         parser.add_argument("--config", required=True, help="JSON recipe; paths relative to this file")
         parser.add_argument("--out", required=True, help="new output directory (must not exist)")
+    cv = sub.add_parser("coverage", help="stack recipe -> what every base instant (the Moon the picture shows) leaves "
+                                         "without clean data beside the limb; run it before stacking and ask the user")
+    cv.add_argument("--config", required=True, help="the stack recipe (JSON)")
+    cv.add_argument("--out", help="optional JSON file for the report (must not exist)")
     g = sub.add_parser("geometry", help="eclipse image -> geometry JSON measured on the image (the lunar disc, "
                                         "or the region without data around it)")
     g.add_argument("--input", required=True, help=".npy/.fits/.tif image, (H,W), (H,W,3) or (H,W,4) with alpha")
@@ -58,6 +62,19 @@ def main(argv=None):
             print(json.dumps(run(a.config, a.out), indent=1))
         except (ValueError, FileExistsError, KeyError) as exc:
             ap.error(str(exc))
+    elif a.cmd == "coverage":
+        from pathlib import Path
+        from .stack import coverage_from_config
+        if a.out and Path(a.out).exists():
+            ap.error(f"{a.out} already exists")
+        try:
+            report = coverage_from_config(a.config)
+        except (ValueError, KeyError) as exc:
+            ap.error(str(exc))
+        text = json.dumps(report, indent=1)
+        if a.out:
+            Path(a.out).write_text(text + "\n")
+        print(text)
     elif a.cmd == "geometry":
         from pathlib import Path
         from .geometry import measure_geometry

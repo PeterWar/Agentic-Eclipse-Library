@@ -32,6 +32,28 @@ canvas after each meaningful stage. Cure each defect where it starts and regener
 For an explicit processing request, name the next action and begin the inventory. For a missing goal,
 use the short choices above; do not present the whole processing recipe as an assumed decision.
 
+**Ask for the base instant before you stack (since the next release after 1.5.0).** During totality the Moon
+crosses the Sun, so a picture shows the Moon of ONE instant: its disc, and the prominences and beads beside it.
+The corona comes from every frame. Ask the user which instant is the base of the picture: second contact, the
+middle of totality, third contact, or one frame. Do not choose for them. Then:
+
+1. Write it in the recipe (`stack.base_instant`: `"first"`, `"middle"`, `"last"`, `{"frame": name}`,
+   `{"position": p}` or `{"moon_xy": [x, y]}`) and run `ael coverage --config stack.json`. It reads no pixel and
+   lists, for every base instant, how many pixels of corona beside the limb no frame shows clear of its own limb.
+2. **If there are empty pixels, tell the user where and how many, and let them choose:**
+   - another base instant (the middle of totality leaves the fewest: only where the limb slides sideways; the
+     first or the last instant leaves a band about `moon_guard_px` wide along half the limb);
+   - keep their Moon and take there the corona of the frames a few seconds away, up to their own limb
+     (`stack.empty_pixels: "fill"`). It is observed light, blurred by the limb, marked in `limb_fill.npy` and
+     declared in the receipt: an artistic licence, to be said in the caption. Show the Moon at its true size with
+     `"moon_margin_px": 0` in the filters recipe;
+   - keep their Moon and leave the band without data (`"keep"`): the 2 px margin that `ael filters` keeps
+     around the Moon hides it, and the Moon is drawn that much larger.
+3. `ael stack` stops with this same advice when `stack.base_instant` is missing, or when it finds empty pixels and
+   nothing was decided (`stack.empty_pixels` is `"stop"` by default). Never work around the stop: it is the question.
+
+The Photoshop and PixInsight connectors do not ask: they take the middle of the Moon's path over the chosen frames.
+
 ## Step 0 · Look before proposing
 
 Read the metadata of every file (`ael.calibrate.read_raw`, or `exiftool`) and present a table:
@@ -83,8 +105,10 @@ balance as channel ratios, no camera tone curve, no gamma, no export from a raw 
   lunar radii) after removing the radial gradient works.
 - **The Sun's centre**: from the ephemeris if you have site and time; otherwise the Moon's centre at
   mid-totality. Do not trust the symmetry of the corona: its bright streamers biased it by 20 px in one test.
-- **The Moon**: one instant, with its real limb (`ael.geometry.fit_limb`, on linear intensity). The union of the
-  Moon's positions in all frames leaves an irregular black stain.
+- **The Moon**: one instant, the base instant the user chose, with its real limb (`ael.geometry.fit_limb`, on
+  linear intensity). The union of the Moon's positions in all frames leaves an irregular black stain, and their
+  intersection a lens. `ael stack` writes the Moon of the base instant in its `geometry.json`; use that one in
+  every later step.
 - **Combine the exposure ladder** in linear light, weighting by exposure; a pixel is valid only where at least
   half a frame of real data supports it. Keep a map of valid pixels and one of coverage (frames per pixel).
 - **Check saturation exposure by exposure.** Short frames may retain the inner corona even when the

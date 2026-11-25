@@ -57,6 +57,17 @@ normalised interpolation. No reconstruction is made where every exposure clips.
 
 `stack` settings:
 
+- `base_instant` (**required**): the instant whose Moon the picture shows. `"first"`, `"middle"` or `"last"` of
+  the Moon's path over the frames; `{"frame": name or index}`; `{"position": p}` (0 the first Moon, 1 the last;
+  outside 0..1 the path is prolonged); or `{"moon_xy": [x, y]}` in reference pixels (with `"moon_radius_px"` if
+  it is not the frames' median). **Ask the user; do not choose for them.** Its Moon goes to `geometry.json`.
+  A frame may carry `time_s`: with it in every frame, "first" is the earliest, not the first of the list.
+- `empty_pixels`: what to do when corona beside the base Moon is within `moon_guard_px` of the limb in every
+  frame. `"stop"` (default): nothing is stacked and the message says what to tell the user. `"keep"`: those
+  pixels stay without data (`empty.npy`). `"fill"`: they take the corona of the frames that show them beside
+  their own limb, from `fill_min_distance_px` of it (0): observed light blurred by the limb (`limb_fill.npy`).
+  Pixels that every frame has under its Moon cannot be filled. `ael coverage --config stack.json` prints the
+  table of base instants without reading a pixel: run it first.
 - `canvas`: `"union"` (default) or `"reference"`; no inferred crop or new field choice.
 - `taper_start`: begin saturation taper at this fraction of the linear ceiling (.8).
 - `handover`: how an exposure gives way to the next shorter one across its taper.
