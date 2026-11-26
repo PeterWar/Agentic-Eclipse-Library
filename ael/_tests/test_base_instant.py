@@ -131,3 +131,104 @@ def test_fill_cannot_give_what_every_frame_has_under_the_moon():
         assert base['planned_from_geometry']['never_observed_pixels'] > 0
         assert base['empty_pixels_left'] == base['planned_from_geometry']['never_observed_pixels']
         assert not info['gates']['no_empty_pixels_beside_base_moon']
+
+
+def test_limb_margin_warns_when_the_guard_is_inside_the_declared_loss_and_changes_no_pixel():
+    from ael.stack import coverage_from_config, limb_margin, stack_from_config
+    # A Gaussian blur of sigma 1.45 px takes 8.4 % of the light at 2 px and falls below half a percent at 3.8 px.
+    m = limb_margin({'limb_loss': {'psf_sigma_px': 1.45}}, 2.0)
+    assert m['checked'] and abs(m['loss_at_guard'] - .0839) < 1e-3 and m['recommended_moon_guard_px'] == 3.8
+    assert 'at least 3.8' in m['warning'] and not m['extrapolated']
+    assert limb_margin({'limb_loss': {'psf_sigma_px': 1.45}}, 4.0)['warning'] is None
+    # A measured loss (9 %, 3 %, 1 % at 2, 3, 4 px) falls more slowly: past the last point the last decay goes on.
+    m = limb_margin({'limb_loss': {'measured': [[2, .09], [3, .03], [4, .01]]}}, 4.0)
+    assert m['recommended_moon_guard_px'] == 4.7 and m['extrapolated'] and 'at least 4.7' in m['warning']
+    assert limb_margin({'limb_loss': {'measured': [[2, .09], [3, .03], [4, .01]]}}, 5.0)['warning'] is None
+    flat = limb_margin({'limb_loss': {'measured': [[2, .02], [3, .02]]}}, 5.0)
+    assert flat['recommended_moon_guard_px'] is None and 'measure farther out' in flat['warning']
+    # Before the first measured point the first decay goes back, never beyond all the light.
+    early = limb_margin({'limb_loss': {'measured': [[3, .1], [4, .01]]}}, 0.0)
+    assert early['loss_at_guard'] == 1.0 and early['extrapolated']
+    m = limb_margin({}, 2.0)
+    assert not m['checked'] and m['warning'] is None and 'not declared' in m['note']
+    for bad in (1.45, {'psf_sigma_px': 0}, {'psf_sigma_px': 1, 'measured': [[1, .1], [2, .01]]}, {'measured': [[2, .09]]},
+                {'measured': [[3, .03], [2, .09]]}, {'measured': [[2, .01], [3, .03]]}, {'measured': [[2, 1.0], [3, .5]]},
+                {'sigma': 1.45}):
+        raises(ValueError, lambda: limb_margin({'limb_loss': bad}, 2.0))
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        frames, geometry, _ = _case(root)
+        plain = coverage_from_config(_write(root, 'c0', frames, geometry, base_instant='middle'))
+        told = coverage_from_config(_write(root, 'c1', frames, geometry, base_instant='middle',
+                                           limb_loss={'psf_sigma_px': 1.45}))
+        assert not plain['limb_margin']['checked'] and 'limb margin' not in plain['advice']
+        assert told['limb_margin']['warning'] and 'The limb margin' in told['advice']
+        assert told['base_instants'] == plain['base_instants']
+        # The stack warns and records it; it stacks the same pixels as without the declaration.
+        said = []
+        stack_from_config(_write(root, 's1', frames, geometry, base_instant='middle', empty_pixels='keep',
+                                 limb_loss={'psf_sigma_px': 1.45}), root / 's1', progress=said.append)
+        stack_from_config(_write(root, 's0', frames, geometry, base_instant='middle', empty_pixels='keep'),
+                          root / 's0', progress=lambda *_: None)
+        assert any(s.startswith('WARNING, the limb margin') for s in said)
+        receipt = json.loads((root / 's1/receipt.json').read_text())
+        assert receipt['gates']['moon_guard_beyond_declared_limb_loss'] is False
+        assert receipt['parameters']['limb_margin']['recommended_moon_guard_px'] == 3.8
+        assert 'moon_guard_beyond_declared_limb_loss' not in json.loads((root / 's0/receipt.json').read_text())['gates']
+        assert np.array_equal(np.load(root / 's1/linear.npy'), np.load(root / 's0/linear.npy'), equal_nan=True)
+        raises(ValueError, lambda: stack_from_config(_write(root, 'bad', frames, geometry, base_instant='middle',
+                                                            limb_loss={'psf_sigma_px': -1}), root / 'bad',
+                                                     progress=lambda *_: None))
+        assert not (root / 'bad').exists()
+
+
+def _blurred(root, moons, *, sigma=1.45, radius=40.0, shape=(160, 200)):
+    """Frames of a corona blurred by a Gaussian of ``sigma`` px, the Moon zeroed BEFORE the blur, as a telescope sees
+    it: the dark disc takes light from the corona beside it. Returns the frames and the blurred corona without Moon."""
+    import cv2
+    h, w = shape
+    y, x = np.mgrid[:h, :w].astype(np.float64)
+    sun = (100.0, 80.0)
+    r = np.hypot(x - sun[0], y - sun[1])
+    corona = 3000 * (40 / np.maximum(r, 5)) * (1 + .2 * np.cos(5 * np.arctan2(y - sun[1], x - sun[0])))
+    blur = lambda a: cv2.GaussianBlur(a, (0, 0), sigma, borderType=cv2.BORDER_REFLECT)
+    frames, images = [], []
+    for k, mx in enumerate(moons):
+        image = blur(corona * (np.hypot(x - mx, y - sun[1]) > radius))
+        images.append(image)
+        np.save(root / f'b{k}.npy', (np.repeat(image[..., None], 3, -1) * .01 + 100).astype(np.float32))
+        frames.append(dict(path=f'b{k}.npy', kind='rgb', iso=100, exposure_s=.01, black=100.0, white=60000.0,
+                           reference_to_input=[[1, 0, 0], [0, 1, 0]], moon_xy=[mx, sun[1]], moon_radius_px=radius,
+                           time_s=float(k)))
+    geometry = dict(shape=[h, w], sun_xy=list(sun), sun_radius_px=38.0, moon_xy=list(sun), moon_radius_px=radius)
+    return frames, geometry, blur(corona), images, (x, y, sun, radius)
+
+
+def test_a_blurred_limb_leaves_a_groove_inside_the_loss_and_the_frames_measure_it():
+    import math
+    from ael.stack import limb_loss_profile, limb_margin, stack_from_config
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        # Five frames whose limbs lie within 1 px of each other: their losses add up.
+        frames, geometry, truth, _, (x, y, sun, radius) = _blurred(root, [100.5 - k * .25 for k in range(5)])
+        depth = {}
+        for guard in (2.0, 3.8):
+            p = root / f'g{guard}.json'
+            p.write_text(json.dumps(dict(geometry=geometry, frames=frames, stack=dict(
+                canvas='reference', moon_guard_px=guard, limb_fade_px=4, base_instant='middle', empty_pixels='keep',
+                limb_loss={'psf_sigma_px': 1.45}))))
+            stack_from_config(p, root / f'g{guard}', progress=lambda *_: None)
+            ratio = np.load(root / f'g{guard}/linear.npy')[..., 1] / truth
+            beside = np.isfinite(ratio) & (np.hypot(x - 100, y - sun[1]) - radius < 12)
+            depth[guard] = 1 - float(np.min(ratio[beside]))
+        # The default guard leaves a groove of about a tenth of the light; past the loss of the declared blur, half a
+        # percent at most.
+        assert .07 < depth[2.0] < .13 and depth[3.8] < .006, depth
+        # Two frames 16 px apart measure that loss with the photos alone, and give the same guard as the true blur.
+        _, _, _, (near, clean), _ = _blurred(root, [108.0, 92.0])
+        found = limb_loss_profile(near, clean, (108.0, sun[1], radius), (92.0, sun[1], radius))
+        d, lost = np.array(found['measured']).T
+        gauss = np.array([.5 * math.erfc(v / (1.45 * math.sqrt(2))) for v in d])
+        assert np.all(np.abs(lost - gauss)[d >= 2] < .01) and np.all(np.diff(lost) <= 0)
+        assert limb_margin({'limb_loss': {'measured': found['measured']}}, 2.0)['recommended_moon_guard_px'] == 3.8
+        raises(ValueError, lambda: limb_loss_profile(near, clean, (108.0, sun[1], radius), (107.0, sun[1], radius)))

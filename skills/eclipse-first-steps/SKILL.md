@@ -138,7 +138,10 @@ and `filters` (recipe in `docs/DEVELOP.md`, template in `examples/`; since 1.3.0
 
 Since 1.2.0 use `ael stack --config stack.json --out new_run/`; the schema and coordinate
 conventions are in `docs/DEVELOP.md` and `examples/stack_config_template.json`. Measure
-registration and calibration first. Geometric coverage is distinct from saturation weights.
+registration and calibration first. Choose `moon_guard_px` from the light your blurred limb takes, measured on two
+frames (`ael.stack.limb_loss_profile`), not from the default 2 px: set it where the loss is below 0.5 % and declare
+the loss as `stack.limb_loss`, so that `ael coverage` and `ael stack` check it ("The limb margin" in
+`docs/DEVELOP.md`). A guard inside the loss leaves a groove that the detail filters draw as a line along the limb. Geometric coverage is distinct from saturation weights.
 Hot-pixel detection needs confirmed dithering and uses local-noise-normalised residuals.
 With clouds, supply frozen spatial transmission/background maps and use two-band weighting;
 never fit just one scalar per frame or share fitted corrections between independent witnesses.

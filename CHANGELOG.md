@@ -30,6 +30,24 @@ limb.
   Photoshop or PixInsight.
 - Tests: `ael/_tests/test_base_instant.py` (four cases with known truth).
 
+**The limb margin: the stack can check `moon_guard_px` against the light the blurred limb takes.** Each frame enters
+the stack from `moon_guard_px` of its own limb as it is: the light that its blurred limb takes from the corona beside
+it is not divided out. On one telescope, measured with its own frames (blur sigma about 1.45 px), the limb took 9 %
+at 2 px, 3 % at 3 px and 1 % at 4 px. Where several frames have their limb at nearly the same place, their losses
+add up into a groove, and a detail filter draws it as a line parallel to the limb.
+
+- `docs/DEVELOP.md`, "The limb margin": what happens, how to choose the guard (where the measured loss is below
+  0.5 %) or what dividing it out takes, and how to measure the loss with two frames of the same exposure.
+- `stack.limb_loss` (optional): `{"measured": [[distance_px, fraction lost], ...]}` or `{"psf_sigma_px": s}`.
+  With it, `ael coverage` and `ael stack` report `limb_margin` (the loss at the guard and the smallest guard where
+  it is below 0.5 %) and warn when the guard is smaller; the receipt has the gate
+  `moon_guard_beyond_declared_limb_loss`. It changes no pixel, and no default changes.
+- `ael.stack.limb_loss_profile`: the loss measured from two frames stacked alone onto one canvas, where the Moon has
+  moved between them.
+- Tests: two cases with known truth in `ael/_tests/test_base_instant.py`. Five frames blurred by a Gaussian of
+  sigma 1.45 px, with their limbs within 1 px of each other, leave a groove of about 10 % with a 2 px guard and
+  0.5 % with the recommended 3.8 px. Two frames 16 px apart measure that loss to within one point from 2 px out.
+
 **Both connectors: a short exposure is no longer left out because its light "does not follow the other frames".**
 Found with twelve photos of one exposure ladder of 2026 under a clear sky (1/2000 s to 1 s): the 1/1000 s photo was
 left out with *gain 1.17, scatter 22 %*. The light of each photo is measured on a grid of cells around the Sun, and

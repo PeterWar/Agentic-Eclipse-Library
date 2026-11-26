@@ -87,7 +87,11 @@ normalised interpolation. No reconstruction is made where every exposure clips.
   takes over across the whole taper. Filters that normalise by the local noise
   (WOW, ACHF) draw a sudden change of grain as a contour along the isophotes.
 - `moon_guard_px`, `limb_fade_px`: exclusion and weighting ramp outside each Moon
-  (2 and 4 native pixels by default). These are data-dependent recipe choices.
+  (2 and 4 native pixels by default). These are data-dependent recipe choices: **choose the guard from the
+  measured blur of your limb**, not from the default (see "The limb margin" below).
+- `limb_loss` (optional): the light that a frame's blurred limb takes, declared so that `ael coverage` and
+  `ael stack` check the guard against it. `{"measured": [[distance_px, fraction lost], ...]}` from your frames,
+  or `{"psf_sigma_px": sigma}` for a Gaussian blur (a lower bound). It changes no pixel.
 - `hot_pixels`: optional `{ "enabled": true, "dithered": true, "threshold": 6,
   "persistence": .8, "read_noise_dn": 3, "gain_e_per_dn": 1 }`. Only enable for
   at least three dithered frames. Signed persistent residuals are normalised by
@@ -114,6 +118,59 @@ Outputs: `linear.npy` and float32 `linear.tif` (DN/s sensor RGB); `valid.npy`;
 `weight.npy`; `alpha.npy`; shifted `geometry.json`; and a hashed `receipt.json`.
 There is no formal uncertainty map: the two-band variance is a weighting model,
 not a propagated absolute-photometry uncertainty budget.
+
+### The limb margin: `moon_guard_px`
+
+**What happens.** Each frame enters the stack from `moon_guard_px` of its own limb, and its weight rises over the
+next `limb_fade_px`. What the frame shows there is taken as it is: the stack does not divide out the light that
+the frame's own limb takes. The Moon's edge is blurred by the optics and the air, so the dark disc takes light
+from the corona beside it. On one telescope, measured with its own frames, with a blur of sigma about 1.45 px,
+the limb took 9 % of the light at 2 px, 3 % at 3 px and 1 % at 4 px. A Gaussian blur of that sigma would take
+8 %, 2 % and 0.3 %. The measured loss falls more slowly, so measure it; do not work it out from the sigma alone.
+
+One frame's loss is a shallow groove along its own limb. Where several frames have their limb at almost the same
+place, their grooves add up. This happens with frames taken a few seconds apart, and on the two sides of the
+limb across the Moon's motion, where each limb slides along the last one. The corona just outside the guard is
+then darker by the loss at the guard. A detail filter (WOW, ACHF, any high-pass) draws that step as a line
+parallel to the limb. With the default guard of 2 px, that telescope's step was 9 %.
+
+**What to do.** One of these two:
+
+1. **Choose the guard from the measured loss.** Set `moon_guard_px` where the limb takes less than half a
+   percent of the light (0.5 %). On that telescope this is about 4.7 px, a little beyond its last measured
+   point.
+2. **Divide each frame by the loss of its own limb** before stacking. This needs each frame's limb to a fifth of
+   a pixel, per colour, lunar relief included (see `"fill"` above). The library does not do this yet.
+
+A wider guard costs data. With a base Moon at the first or the last instant, the band without clean data beside
+it widens with the guard. Run `ael coverage` again after changing it. The defaults (2 and 4 px) stay as they were,
+so that published recipes give the same stack; they are not a recommendation for your telescope.
+
+**Measuring the loss with your own photos.** The Moon moves during totality. A pixel that one frame shows near its
+limb, a frame taken some seconds earlier or later shows far from its own limb, without loss. The ratio of the two
+is the loss.
+
+1. Pick two frames of the same exposure, with the inner corona well exposed and not saturated, taken far enough
+   apart that the Moon moved at least 10 px between them.
+2. Stack each one alone onto the same canvas: a recipe with that frame only, `"canvas": "reference"`,
+   `"moon_guard_px": 0` and `"base_instant": {"frame": 0}`. Each output's `geometry.json` holds that frame's
+   Moon on the canvas. Use the same `moon_xy` and `moon_radius_px` as in the full recipe: an error in the limb
+   position is part of the loss that the stack will see.
+3. Call `ael.stack.limb_loss_profile(near, clean, near_moon, clean_moon, keep=mask)` with the two `linear.npy`
+   files and the two Moons as `(x, y, radius)`. It uses only the pixels that the clean frame shows at least 8 px
+   from its own limb. It returns `measured`: the fraction lost every 0.5 px from the near frame's limb, normalised
+   where both frames are clean (8–12 px). With `keep`, use only pure corona: leave out prominences, and the
+   chromosphere near second and third contact, which the Moon covers or uncovers between the two frames.
+4. Measure several arcs around the limb, and pairs at the start and the end of totality. Keep the largest loss.
+5. Write it in the recipe: `"limb_loss": {"measured": [[0.25, 0.41], [1.25, 0.22], ...]}`. If you only know the
+   blur of a star, `"limb_loss": {"psf_sigma_px": 1.45}` is a Gaussian edge: a lower bound.
+
+With `limb_loss` declared, `ael coverage` and `ael stack` report `limb_margin`: the loss at the guard, and the
+smallest guard where the loss is below 0.5 % (rounded up to 0.1 px). Between measured points the loss is
+interpolated. Beyond the last point it goes on with the decay of the last two points, which falls more slowly
+than a Gaussian tail, and the report says `extrapolated`. When the guard is smaller, both commands print a
+warning, and the stack receipt has the gate `moon_guard_beyond_declared_limb_loss: false`. The warning does not
+stop the stack and changes no pixel. Without `limb_loss`, the report says that the guard was not checked.
 
 ## Extinction recipe (optional)
 

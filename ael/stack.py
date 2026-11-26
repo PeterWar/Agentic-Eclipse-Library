@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 from pathlib import Path
 
 import cv2
@@ -368,6 +369,129 @@ def _ask_empty(frames, centres, radii, guard, base, found):
             '; (3) keep this Moon and leave them without data (stack.empty_pixels: "keep").')
 
 
+# The limb margin. A frame enters the stack from moon_guard_px of its own limb as it is: the light that its blurred limb
+# takes from the corona beside it is not divided out. Where several frames have their limb at nearly the same place
+# their losses add up into a groove, and a detail filter draws it as a line parallel to the limb. The guard should start
+# where the limb takes less than this fraction of the light.
+LIMB_LOSS_LIMIT = .005
+
+
+def _loss_curve(spec):
+    """``stack.limb_loss`` as the fraction of light that a frame's limb takes at a distance (px) outside it, the span
+    of distances that was measured (None for a Gaussian) and how it was declared."""
+    if not isinstance(spec, dict) or len(spec) != 1 or not set(spec) <= {'psf_sigma_px', 'measured'}:
+        raise ValueError('limb_loss must be {"psf_sigma_px": sigma} or {"measured": [[distance_px, fraction lost], ...]}')
+    if 'psf_sigma_px' in spec:
+        s = float(spec['psf_sigma_px'])
+        if not np.isfinite(s) or s <= 0:
+            raise ValueError('limb_loss psf_sigma_px must be finite and positive')
+        return (lambda d: .5 * math.erfc(d / (s * math.sqrt(2)))), None, (
+            f'a Gaussian blur of sigma {s:g} px, a lower bound: a measured loss falls more slowly')
+    p = np.asarray(spec['measured'], np.float64)
+    if (p.ndim != 2 or p.shape[1] != 2 or len(p) < 2 or not np.isfinite(p).all() or (p[:, 0] < 0).any()
+            or (np.diff(p[:, 0]) <= 0).any() or (p[:, 1] < 0).any() or (p[:, 1] >= 1).any()
+            or (np.diff(p[:, 1]) > 0).any()):
+        raise ValueError('limb_loss measured must be two or more [distance_px, fraction lost] pairs: distances >= 0 '
+                         'and increasing, fractions in [0, 1) that do not grow with the distance')
+    d, q = p[:, 0], np.log(np.maximum(p[:, 1], 1e-9))
+
+    def loss(x):
+        # Straight in log between measured points; before the first and after the last, the nearest segment goes on
+        # (an exponential tail, which falls more slowly than a Gaussian one). A limb never takes more than all the light.
+        k = int(np.clip(np.searchsorted(d, x) - 1, 0, len(d) - 2))
+        return min(1.0, float(np.exp(q[k] + (x - d[k]) / (d[k + 1] - d[k]) * (q[k + 1] - q[k]))))
+    return loss, (float(d[0]), float(d[-1])), 'measured on the frames'
+
+
+def limb_margin(settings, guard):
+    """``moon_guard_px`` against the light that the frames' blurred limb takes (``stack.limb_loss``, declared by the
+    user: see "The limb margin" in docs/DEVELOP.md). The loss at the guard, the smallest guard where it is below
+    :data:`LIMB_LOSS_LIMIT` (rounded up to 0.1 px) and a warning when the guard is smaller. It changes no pixel."""
+    out = dict(moon_guard_px=guard, loss_limit=LIMB_LOSS_LIMIT)
+    if 'limb_loss' not in settings:
+        out.update(checked=False, warning=None,
+                   note='stack.limb_loss is not declared, so moon_guard_px is not checked against the light that the '
+                        'blurred limb takes; measure it on the frames ("The limb margin" in docs/DEVELOP.md)')
+        return out
+    loss, span, how = _loss_curve(settings['limb_loss'])
+    if loss(0) <= LIMB_LOSS_LIMIT:
+        best = 0.0
+    else:
+        lo, hi = 0.0, 1.0
+        while hi <= 1000 and loss(hi) > LIMB_LOSS_LIMIT:
+            lo, hi = hi, 2 * hi
+        if hi > 1000:
+            best = math.inf
+        else:
+            for _ in range(60):
+                lo, hi = (lo, (lo + hi) / 2) if loss((lo + hi) / 2) <= LIMB_LOSS_LIMIT else ((lo + hi) / 2, hi)
+            best = math.ceil(hi * 10 - 1e-6) / 10
+    at = loss(guard)
+    out.update(checked=True, declared=how, loss_at_guard=round(at, 4),
+               recommended_moon_guard_px=best if math.isfinite(best) else None,
+               extrapolated=bool(span and not all(span[0] <= v <= span[1] for v in (guard, best))), warning=None)
+    if guard < best:
+        where = (f'falls below {100 * LIMB_LOSS_LIMIT:g} % only at {best:.1f} px'
+                 + (' (extrapolated beyond the measured distances)' if out['extrapolated'] else '')
+                 if math.isfinite(best) else f'does not fall below {100 * LIMB_LOSS_LIMIT:g} %: measure farther out')
+        out['warning'] = (
+            f'moon_guard_px is {guard:g} px, but there the limb takes {100 * at:.1f} % of the light ({how}), and the '
+            f'loss {where}. Each frame enters the stack from moon_guard_px of its own limb without that loss divided '
+            'out; where several frames have their limb at nearly the same place their losses add up, and a detail '
+            'filter draws a line parallel to the limb. Raise moon_guard_px'
+            + (f' to at least {best:.1f}' if math.isfinite(best) else '') +
+            ', or divide each frame by the loss of its own limb before stacking (the library does not do it). A wider '
+            'guard widens the band without clean data beside a base Moon at the first or the last instant: run ael '
+            'coverage again.')
+    return out
+
+
+def limb_loss_profile(near, clean, near_moon, clean_moon, *, reach_px=8.0, step_px=.5, clean_px=8.0, keep=None,
+                      min_pixels=50):
+    """The light that a frame's blurred limb takes, measured with the frames themselves.
+
+    ``near`` and ``clean``: two frames of the same exposure, linear, on the same canvas (each stacked alone with
+    ``moon_guard_px`` 0 and ``canvas`` "reference"); ``near_moon`` and ``clean_moon``: their Moons on that canvas,
+    ``(x, y, radius)`` (the ``geometry.json`` of each). The Moon moves between them, so where ``clean`` shows a pixel at
+    least ``clean_px`` from its own limb, ``1 - near/clean`` is the light that near's limb takes there. The ratio is
+    the median of each ``step_px`` ring from near's limb out to ``reach_px``, divided by its median from ``reach_px``
+    to ``reach_px + 4`` (both frames clean there). ``keep``: optional boolean mask of the pixels to use (pure corona:
+    leave out prominences and the chromosphere, which the Moon covers or uncovers between the two frames).
+
+    Returns ``dict(measured=[[distance_px, fraction lost], ...], pixels=[...], normalisation=...)``. ``measured`` is
+    made never to grow with the distance (each value the largest loss measured at or beyond it) and is ready for
+    ``stack.limb_loss: {"measured": ...}``."""
+    a, b = np.asarray(near, np.float64), np.asarray(clean, np.float64)
+    if a.shape != b.shape or a.ndim not in (2, 3):
+        raise ValueError('near and clean must be two images of the same shape, (H, W) or (H, W, C), on one canvas')
+    if a.ndim == 3:
+        a, b = a.sum(axis=-1), b.sum(axis=-1)
+    y, x = np.mgrid[:a.shape[0], :a.shape[1]].astype(np.float64)
+    dn = np.hypot(x - float(near_moon[0]), y - float(near_moon[1])) - float(near_moon[2])
+    dc = np.hypot(x - float(clean_moon[0]), y - float(clean_moon[1])) - float(clean_moon[2])
+    ok = np.isfinite(a) & np.isfinite(b) & (b > 0) & (dc >= clean_px) & (dn > 0)
+    if keep is not None:
+        ok &= np.asarray(keep, bool)
+    ratio = np.where(ok, a / np.where(ok, b, 1), np.nan)
+    ref = ok & (dn > reach_px) & (dn <= reach_px + 4)
+    if ref.sum() < min_pixels:
+        raise ValueError(f'fewer than {min_pixels} pixels where both frames are clean ({reach_px:g}-{reach_px + 4:g} px '
+                         'from the near limb): take two frames farther apart in time, or a wider mask')
+    norm = float(np.median(ratio[ref]))
+    rows, pixels = [], []
+    for lo in np.arange(0, reach_px, step_px):
+        sel = ok & (dn > lo) & (dn <= lo + step_px)
+        if sel.sum() >= min_pixels:
+            rows.append([round(float(lo + step_px / 2), 4), 1 - float(np.median(ratio[sel])) / norm])
+            pixels.append(int(sel.sum()))
+    if len(rows) < 2:
+        raise ValueError('fewer than two rings with enough pixels the clean frame shows clear of its limb: take two '
+                         'frames farther apart in time, or a wider mask')
+    lost = np.maximum.accumulate(np.clip([r[1] for r in rows], 0, .999)[::-1])[::-1]
+    return dict(measured=[[r[0], round(float(v), 5)] for r, v in zip(rows, lost)], pixels=pixels,
+                normalisation=round(norm, 6))
+
+
 def coverage_from_config(config_path):
     """The table of base instants for a stack recipe, without reading a pixel: run it before stacking and show it to
     the user, who chooses the base instant."""
@@ -378,6 +502,7 @@ def coverage_from_config(config_path):
         raise ValueError('frames cannot be empty')
     settings = cfg.get('stack', {})
     guard = float(settings.get('moon_guard_px', 2))
+    margin = limb_margin(settings, guard)
     centres, radii = moon_track(frames, [affine(f['reference_to_input']) for f in frames])
     rows, best = coverage_table(frames, centres, radii, guard)
     report = dict(frames=len(frames), lunar_motion_px=round(_track(frames, centres)[2], 2), moon_guard_px=guard,
@@ -392,6 +517,9 @@ def coverage_from_config(config_path):
                             'without clean data.')
     else:
         report['advice'] = _ask_base(frames, centres, radii, guard)
+    report['limb_margin'] = margin
+    if margin['warning']:
+        report['advice'] += ' The limb margin: ' + margin['warning']
     return report
 
 
@@ -425,7 +553,7 @@ def stack_from_config(config_path, out_dir, *, progress=print):
         raise ValueError('solar geometry must be finite with a positive radius')
     settings = cfg.get('stack', {})
     keys(settings, 'canvas taper_start handover band_sigma_px clouds hot_pixels defects moon_guard_px limb_fade_px '
-                   'gain_e_per_dn read_noise_dn base_instant empty_pixels fill_min_distance_px', 'stack')
+                   'gain_e_per_dn read_noise_dn base_instant empty_pixels fill_min_distance_px limb_loss', 'stack')
     for f in frames:
         keys(f, 'path kind pattern iso train exposure_s black white dark flat transmission background flux_scale '
              'linearity_fraction reference_to_input moon_xy moon_radius_px cirrus_fraction time_s note', 'frame')
@@ -456,6 +584,7 @@ def stack_from_config(config_path, out_dir, *, progress=print):
     fade = float(settings.get('limb_fade_px', 4))
     if not np.isfinite([gain, noise, guard, fade]).all() or gain <= 0 or min(noise, guard) < 0 or fade <= 0:
         raise ValueError('finite gain >0, read noise >=0, moon guard >=0 and limb fade >0 required')
+    margin = limb_margin(settings, guard)
     for f in frames:
         if 'moon_xy' not in f or 'moon_radius_px' not in f or len(f['moon_xy']) != 2 or \
                 not np.isfinite([*f['moon_xy'], f['moon_radius_px']]).all() or float(f['moon_radius_px']) <= 0:
@@ -473,6 +602,8 @@ def stack_from_config(config_path, out_dir, *, progress=print):
     planned = base_coverage(centres, radii, moon, guard)
     if planned['empty_pixels'] and policy == 'stop':
         raise ValueError(_ask_empty(frames, centres, radii, guard, moon, planned))
+    if margin['warning']:
+        progress('WARNING, the limb margin: ' + margin['warning'])
     if settings.get('clouds', False):
         if band_sigma <= 0 or any(not isinstance(f.get('transmission'), str) or
                                   'background' not in f or 'cirrus_fraction' not in f for f in frames):
@@ -649,12 +780,14 @@ def stack_from_config(config_path, out_dir, *, progress=print):
     colour = np.nanmedian(result[valid],axis=0) if valid.any() else np.zeros(3)
     gates = {'observed_support': bool(valid.any()), 'nothing_outside_data': bool(np.isnan(result[~valid]).all()),
              'no_empty_pixels_beside_base_moon': not bool(empty.any())}
+    if margin['checked']:
+        gates['moon_guard_beyond_declared_limb_loss'] = margin['warning'] is None
     base_report = dict(moon, canvas_xy=list(outgeo.moon_xy), empty_pixels_policy=policy, planned_from_geometry=planned,
                        empty_pixels_found=found, filled_from_frames_beside_their_limb=int(filled.sum()),
                        empty_pixels_left=int(empty.sum()))
     receipt = io.write_receipt(out/'receipt.json', product='linear stack', inputs=inputs, outputs=files,
         parameters=dict(recipe=cfg, canvas=canvas, origin_reference_xy=origin, frames=frame_reports,
-                        base_instant=base_report,
+                        base_instant=base_report, limb_margin=margin,
                         hot_pixels_per_plane=[] if hot is None else [int(a.sum()) for a in hot],
                         defects=settings.get('defects'),
                         median_rgb_dn_per_s=colour.tolist(), colour_region='all valid pixels, unbalanced sensor RGB'),
@@ -665,7 +798,7 @@ def stack_from_config(config_path, out_dir, *, progress=print):
         'limb_fill.npy: corona taken from frames that show it within the guard of their own limb (blurred by the limb).')
     if not valid.any():
         raise ValueError(f'no observed output pixels; diagnostics retained at {receipt}')
-    return dict(files={k:str(v) for k,v in files.items()},receipt=str(receipt),shape=shape,
+    return dict(files={k:str(v) for k,v in files.items()},receipt=str(receipt),shape=shape,limb_margin=margin,
                 base_instant={k: base_report[k] for k in ('how', 'position', 'canvas_xy', 'radius_px', 'empty_pixels_policy',
                                                           'empty_pixels_found', 'filled_from_frames_beside_their_limb',
                                                           'empty_pixels_left')})

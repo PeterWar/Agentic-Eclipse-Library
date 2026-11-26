@@ -1,4 +1,5 @@
 {
+  "note": "moon_guard_px 2 is the default, not a recommendation: measure the light your blurred limb takes (ael.stack.limb_loss_profile), set the guard where it is below 0.5 % and declare it as stack.limb_loss; see 'The limb margin' in docs/DEVELOP.md",
   "geometry": {"shape": [4000,6000], "sun_xy": [3000,2000], "sun_radius_px": 450,
     "moon_xy": [3003,2001], "moon_radius_px": 460, "note": "EXAMPLE ONLY: replace with measured geometry"},
   "frames": [
