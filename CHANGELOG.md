@@ -26,8 +26,8 @@ of the day changed which frames made the pixel; what removed it was a recipe wit
   corona; `--arc-deg` and `--min-arc-deg` set how long a line must be. Exit code 0, 1 (FAIL) or 2 (NOT JUDGED:
   nothing was measured, which is not a pass). On the 2026 image the old stack judged against the cured one fails at
   three of the places marked by eye and nowhere else; a finishing layer made on the older stack, judged on against
-  off, shows lines at the two places marked by eye in the version that still had it, one of them only with arcs
-  of 2°.
+  off, shows lines at the two places marked by eye in the version that still had it (one of them only with arcs
+  of 2°) and, with arcs of 2°, one more about 4° away that had not been marked.
 - `ael.seams.share_turnover`: an upper bound of the fold for any per-frame errors, in any direction, when every
   weight map can be kept.
 - **Found with it:** the default `"handover": "exposure"` makes a line along the isophote where an exposure nears

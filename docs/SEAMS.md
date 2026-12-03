@@ -210,11 +210,12 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
   gives nothing, and a step planted along 30° of limb is found where it was planted. The cured stack alone gives
   130 candidates, the strongest a fold of 52 % at the chromosphere.
 - **A layer made on the older stack, on against off.** With the finishing layer of the older stack on, the picture
-  has lines that it has not with the layer off, at the two places marked by eye in that version and all at the WARN
-  level: one of 38 px with the default arc, and three with arcs of 2°. Two of those three, at 5 and 6.5 px from the
-  limb, are above the threshold along 11 and 12 px and do not show with the default arc. With that layer cut back
-  there, none, with either arc. Judged against the previous version, the same picture shows none of them: both
-  versions had the layer.
+  has lines that it has not with the layer off, all at the WARN level: one of 38 px with the default arc, and three
+  with arcs of 2°. Three of the four are at the two places marked by eye in that version. The fourth, at 5 px from
+  the limb and about 4° from the nearest mark, had not been marked. It and the one at 6.5 px are above the
+  threshold along 11 and 12 px and do not show with the default arc. With that layer cut back there, none, with
+  either arc. Judged against the previous version, the same picture shows none of them: both versions had the
+  layer.
 - **A synthetic ladder through `ael stack`** (76 frames, five exposures from 1/2000 to 1/8 s, the same geometry):
   with the default `"handover": "exposure"` the verdict is WARN: a connected line of pixels at 0.1 % or more,
   1400 px from end to end, with a peak of 0.24 %, on the isophote where 1/125 s nears saturation; with
