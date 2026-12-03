@@ -328,6 +328,15 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
 
   With both corrected, that recipe gives `seams: WARN` with 3 lines (two on one prominence, one 8 px from the
   limb) and `seams, corona only: WARN` with 0 lines: the warning that is left is the fill.
+- **From zero a third time, with the library as it is now.** The same model, shut in again with the same RAW
+  files, gave every frame one Moon radius (453.2 px), kept the three settings of the template and stacked once:
+  `seams: WARN` with 4 lines (three on one prominence, one 11 px from the limb) and `seams, corona only: WARN`
+  with 0 lines; 482,056 pixels at the border of the picture left without data. Its report says each of those
+  things. The same recipe by weight and without matching the frames, judged with the map of its own filters,
+  has 487 lines in the corona. One run of one model on one eclipse: an indication, not a proof. It took a guard
+  of 8 px from the loss of light it measured beside the limb, so the band it filled is 8 px wide, and in the
+  strongest filter layer that band shows as a smoother strip along the limb, from 190° to 50°. It is the licence
+  the user asked for and both the stack and the report declare it; no check follows its border.
 - **This guide, read by a smaller model.** A smaller language model was given this library and nothing else, once
   for each of two cases. With the synthetic ladder and the default handover it read the WARN, set
   `"handover": "gradual"` in a new recipe, stacked again and got PASS. With three saved pictures (the previous
@@ -394,8 +403,13 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
   that cannot be matched at all keeps, for the verdict, what the frames disagreed by before the match.
 - **The lines that are not on corona are still in the stack.** The second verdict leaves them out because the
   detail filters do not act there; the linear stack and the display base keep them.
-- **One eclipse, one telescope.** The settings were measured on the frames of 2026 and on a synthetic scene. The
-  library as it is now has not yet been tried from zero by a smaller model, nor on a second eclipse.
+- **One eclipse, one telescope, one model.** The settings were measured on the frames of 2026 and on a synthetic
+  scene, and tried from zero three times by the same smaller model: only the third run left no line in the
+  corona. Nothing was tried on a second eclipse.
+- **The fill is not followed, and it shows.** With `"empty_pixels": "fill"` the band beside the Moon is made of
+  frames within the guard of their own limb. It is as wide as the guard asks (8 px in the third run), darker than
+  the corona beside it, and the strongest filter layer shows it as a strip along the limb. The verdict is then a
+  WARN at best and says how many pixels; nothing judges the border of that band.
 - **The edges of the sensors.** With `"edges": "common"` the ring where some frame has no data is left without
   data: as wide as the frames drifted. With `"own"` it has data, and where the frames that reach farthest on two
   sides are not the same (two corners, when the drift is oblique) the border of the data is a staircase of frame

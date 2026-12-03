@@ -47,7 +47,8 @@ of the day changed which frames made the pixel; what removed it was a recipe wit
   following the guide: six stacks, `seams: FAIL` on the six ([`docs/SEAMS.md`](docs/SEAMS.md), "What was
   measured"). A second run of the same model, with the three settings, is what showed the borders of the picture
   and the size of the Moon: its stack had 6 lines along the four borders and failing lines 4 px from the limb;
-  with the edges in common and one radius, none in the corona. The template, the first-steps skill and the guide
+  with the edges in common and one radius, none in the corona. A third run, with the library as it is, left no
+  line in the corona (one model, one eclipse: an indication). The template, the first-steps skill and the guide
   give `"entry": "share"`, `"limb_fade_px": 12` and `"match_frames": true`. Neither works with two bands
   (`band_sigma_px`), and both connectors still stack as before. Five tests more (`ael/_tests/test_seams.py`):
   the shares, the second verdict, a totality with bursts, a drifting sensor, a bright spot and frames 6 % apart,
