@@ -73,14 +73,22 @@ python -m ael seams --input stack/linear.npy --geometry stack/geometry.json --va
 #   one image alone: CANDIDATES, the places to look at; not a verdict
 ```
 
-`--reference-arc FROM TO` is an arc that the user accepts by eye; at each distance from the limb the warning is
-above the largest fold of that arc and the failure above twice it. Without it, linear light is judged with the
-fixed levels below, which are stricter than the eye in the first pixels beside the disc. `--exclude-arc` leaves an
-arc out and `--protect map.npy` leaves out what is not corona. The fold is averaged over 6° of limb and a line
-must be 4° long: `--arc-deg 2 --min-arc-deg 1.5` looks for shorter lines and reads more noise, so run both. Angles
-are degrees clockwise from the top of the image. `ael seams` exits with 0 (PASS, WARN or CANDIDATES), 1 (FAIL) or
-2 (NOT JUDGED). Two keys of the stack
-recipe: `"frame_mismatch"` (0.02) and `"seams"` (`true`; `false` turns the check off — it costs one float32 map of
+`--reference-arc FROM TO` is an arc that the user accepts by eye: a stretch of the limb where the user, looking at
+the picture, sees no line. Ask for it; do not choose it yourself. At each distance from the limb the warning is
+above the largest fold of that arc and the failure above twice it; with `--against`, the arc is read on the other
+version. Without it, linear light is judged with the fixed levels below, which are stricter than the eye in the
+first pixels beside the disc. A filter layer or a saved picture (`--levels`) has no fixed levels: without
+`--reference-arc`, or `--fail` and `--warn`, the result is NOT JUDGED. If the user has not looked at the picture
+yet, show it and ask which side of the limb looks right. `--exclude-arc` leaves an arc out and `--protect map.npy`
+leaves out what is not corona. The fold is averaged over 6° of limb and a line must be 4° long: `--arc-deg 2
+--min-arc-deg 1.5` looks for shorter lines and reads more noise, so run both. Angles are degrees clockwise from
+the top of the image.
+
+`ael seams` exits with 0 (PASS, WARN or CANDIDATES), 1 (FAIL) or 2 (NOT JUDGED). `ael stack` exits with 0 whenever
+it made the stack, whatever the verdict: read its `seams:` line, or `parameters.seams.verdict` in `receipt.json`.
+`limb_folds.png` is the fold across 1 px, unrolled: the angle runs from left (0°, the top of the image) to right,
+clockwise, and the distance from the limb grows downwards, from the first judged pixel to the last. Two keys of
+the stack recipe: `"frame_mismatch"` (0.02) and `"seams"` (`true`; `false` turns the check off — it costs one float32 map of
 the canvas per label, about seven for a ladder of five exposures).
 
 ## How to read the verdict
@@ -119,8 +127,15 @@ well away from the Moon and from saturation) and declare it. Do not lower it to 
 | **CANDIDATES** (alone) | Lines along the limb that may be real structure or seams | It is not a verdict. Look at each place in the picture. A candidate is a seam only if the `seams:` verdict of the stack shows a line there, or if it moves or vanishes when the recipe changes. **Never cure a candidate that is real structure** |
 | **NOT JUDGED** | No threshold, no sample, or the reference arc has no data | This is not a pass |
 
-`removed` lists the lines that the other version had and the new one has not: that is how a cure is shown. Read
-`samples_judged` and `judged_fraction`: a check that measured half the limb has checked half the limb.
+`worst` lists only the lines that the change introduced, strongest first: on a PASS it is empty. `removed` lists
+the lines that the other version had and the new one has not: that is how a cure is shown. Every line gives the
+fold of both versions along its arc (`fold_new`, `fold_old`). Read `samples_judged` and `judged_fraction`: a check
+that measured half the limb has checked half the limb.
+
+**Two comparisons, two questions.** The new version against the previous one says what the change of recipe did.
+The picture with a layer against the picture without it says what that layer draws. They need not agree, and
+neither replaces the other: a layer kept from the previous version passes the first and can fail the second.
+Report both verdicts, each with its places, and call clean only what is PASS in both.
 
 ## What never to do
 
@@ -194,6 +209,14 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
   with the default `"handover": "exposure"` the verdict is WARN, 0.24 % along 1400 px of the isophote where
   1/125 s nears saturation; with `"gradual"` it is PASS, 0.08 %. The limb ramp makes no line in either. A ramp of
   0.05 px, almost a cut, reads 0.35 % at 3 to 5 px from the limb.
+- **This guide, read by a smaller model.** A smaller language model was given this library and nothing else, once
+  for each of two cases. With the synthetic ladder and the default handover it read the WARN, set
+  `"handover": "gradual"` in a new recipe, stacked again and got PASS. With three saved pictures (the previous
+  version, the new one, and the new one with its kept finishing layer off) it ran both comparisons with both
+  arcs, named the kept layer as what draws the lines, and moved no threshold. One run per case: an indication,
+  not a proof. Four things it found unclear are now stated above: where the reference arc comes from, that a
+  layer in display levels has no fixed levels, what `worst` and `removed` list, and that the two comparisons
+  answer different questions.
 
 ## What is not solved
 

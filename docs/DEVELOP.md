@@ -147,7 +147,8 @@ seams: WARN · for frames that disagree by 2 % the weights make a fold of at mos
 
 PASS: go on. WARN: change the recipe as the message says and stack again, or go on and look at that place in the
 strongest filter layer. FAIL: do not filter that stack. NOT JUDGED (one frame, or the check turned off): not a
-pass. The stack is written in every case; the verdict does not stop the command.
+pass. The stack is written in every case; the verdict does not stop the command, which exits with 0: read the
+`seams:` line or `parameters.seams.verdict` in the receipt.
 
 `ael seams` looks for the effect on any image or layer: it unrolls the surroundings of the Moon and measures the
 fold along the radius, arc by arc, all around. It judges a **change**: give it the same image from the previous

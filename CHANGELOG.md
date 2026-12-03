@@ -41,6 +41,11 @@ of the day changed which frames made the pixel; what removed it was a recipe wit
   the receipt of their stack.
 - Rule 13 of `AGENTS.md`, a step in `skills/eclipse-first-steps/` and a section of `docs/FIELD_LESSONS.md`. Nine
   tests with known truth (`ael/_tests/test_seams.py`).
+- The guide was read by a smaller model with nothing but the library, one run for each of two cases (a stack from
+  zero with the default handover; a picture with a layer kept from the older stack): it did what the guide asks
+  in both. What it found unclear is now stated: where the reference arc comes from, that `--levels` has no fixed
+  levels, what `worst` and `removed` list, that the two comparisons answer different questions, the exit code of
+  `ael stack` and the axes of `limb_folds.png`. `ael seams` prints the judged fraction with one decimal.
 
 **The base instant: the stack asks which Moon the picture shows, and says what that choice leaves without data.**
 During totality the Moon crosses the Sun (28.5 px in 105 s on a 2026 train), so a picture shows the Moon of one

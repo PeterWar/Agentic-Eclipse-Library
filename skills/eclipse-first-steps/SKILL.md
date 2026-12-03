@@ -172,7 +172,8 @@ python -m ael seams --input <new>.npy --against <previous>.npy --geometry stack/
 ```
 
 `--reference-arc` is an arc of the limb that the user accepts by eye in the previous version (degrees clockwise
-from the top of the image). `FAIL`: the change introduced a line; find which step made it by changing one thing at
+from the top of the image): ask the user for it, do not choose it yourself. A layer or a picture (`--levels`)
+without that arc is `NOT JUDGED`. `FAIL`: the change introduced a line; find which step made it by changing one thing at
 a time. `NOT JUDGED`: not a pass. Without `--against` the command only lists `CANDIDATES`: beside the limb, real
 structure (the chromosphere, a prominence, a star) reads like a seam, so **never cure a candidate before you have
 seen it move or vanish with the recipe**. A `WARN` is not a pass: show the place to the user. For the first image
@@ -181,8 +182,9 @@ there is no previous version: the `seams:` verdict of the stack is then the only
 **Then list every visible layer that you did not compute again from the new stack** (a finishing layer, a retouch,
 a layer from another program). Both versions have it, so the comparison above cannot see what it carries. Compute
 it again, or save the picture with that layer on and with it off and run the same command with the first as
-`--input` and the second as `--against`, also with `--arc-deg 2 --min-arc-deg 1.5` for short lines. Full guide:
-`docs/SEAMS.md`.
+`--input` and the second as `--against`, also with `--arc-deg 2 --min-arc-deg 1.5` for short lines. The two
+comparisons answer different questions and need not agree: report both, and call the picture clean only if both
+say `PASS`. Full guide: `docs/SEAMS.md`.
 Hot-pixel detection needs confirmed dithering and uses local-noise-normalised residuals.
 With clouds, supply frozen spatial transmission/background maps and use two-band weighting;
 never fit just one scalar per frame or share fitted corrections between independent witnesses.

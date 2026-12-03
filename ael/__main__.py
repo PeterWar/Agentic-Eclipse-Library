@@ -184,7 +184,7 @@ def main(argv=None):
         what = ("line(s) that the change introduced" if a.against else "line(s) along the limb")
         print(f"seams: {r['verdict']} · {r['lines_found']} {what}"
               + (f", {r['lines_removed']} removed" if a.against else "")
-              + f" · {r['samples_judged']} samples judged ({100 * r['judged_fraction']:.0f} % of the surroundings of the "
+              + f" · {r['samples_judged']} samples judged ({100 * r['judged_fraction']:.1f} % of the surroundings of the "
                 f"Moon)", file=sys.stderr)
         for w in r["worst"][:8]:
             print(f"  {w['level']} · {w['from_deg']:g} to {w['to_deg']:g} deg, {w['distance_px']:g} px outside the limb, "
