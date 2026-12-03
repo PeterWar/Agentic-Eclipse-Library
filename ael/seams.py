@@ -150,6 +150,23 @@ class Provenance:
             if lab[index]:
                 self._num[k] += w * np.float32(lab[index])
 
+    def add_at(self, flat_index, weights) -> None:
+        """Weights that could only be decided once every frame was seen (``stack.entry: "share"``).
+
+        ``flat_index``: indices into the flattened canvas, each one once. ``weights``: one row per frame,
+        ``(frames, len(flat_index))``. They add to what :meth:`add` gave those pixels (give them zero there)."""
+        idx = np.asarray(flat_index)
+        w = np.asarray(weights)
+        if w.shape != (self.frames, idx.size):
+            raise ValueError("weights must be (frames, pixels)")
+        if not self._seen.all():
+            raise ValueError("add every frame before add_at")
+        w = np.where(np.isfinite(w) & (w > 0), w, 0).astype(np.float32)
+        self._sw.reshape(-1)[idx] += w.sum(0)
+        self._sw2.reshape(-1)[idx] += (w * w).sum(0)
+        for k, lab in self.labels.items():
+            self._num[k].reshape(-1)[idx] += (w * lab.astype(np.float32)[:, None]).sum(0)
+
     @property
     def weighted(self):
         return self._sw > 0
@@ -165,12 +182,29 @@ class Provenance:
             out[name] = (1 - sum(out[k] for k in others)).astype(np.float32)
         return out
 
-    def report(self, valid=None, mismatch: float = DEFAULT_MISMATCH, **kw) -> dict:
+    def report(self, valid=None, mismatch: float = DEFAULT_MISMATCH, *, protect=None, **kw) -> dict:
+        """The verdict of :func:`judge` on the weights that were added.
+
+        ``protect``: a boolean map of what is not corona (the core of the inner limit: limb, chromosphere,
+        prominences, beads; :func:`ael.zones.inner_zones`). With it the result has a second verdict, ``corona``, judged
+        without those pixels: the detail filters do not act on them, and the light there does change from frame to
+        frame. The first verdict stays what it was: everything that has weight."""
         if not self._seen.all():
             raise ValueError("some frames were never added")
         ok = self.weighted if valid is None else (np.asarray(valid, bool) & self.weighted)
-        out = judge(self.probes(), ok, mismatch, effective_frames=self.effective_frames(), **kw)
+        probes, frames = self.probes(), self.effective_frames()
+        out = judge(probes, ok, mismatch, effective_frames=frames, **kw)
         out["frames"] = self.frames
+        if protect is not None:
+            core = np.asarray(protect, bool)
+            if core.shape != self.shape:
+                raise ValueError(f"protect must have the shape of the stack, {self.shape}")
+            c = judge(probes, ok & ~core, mismatch, effective_frames=frames, **{k: v for k, v in kw.items() if k != "keep_map"})
+            out["corona"] = dict(verdict=c["verdict"], passed=c["passed"], lines_found=c["lines_found"], worst=c["worst"][:12],
+                                 largest_fold=c.get("largest_fold", 0.0), judged_pixels=c["judged_pixels"],
+                                 left_out_pixels=int((ok & core).sum()))
+            if c.get("note"):
+                out["corona"]["note"] = c["note"]
         return out
 
 

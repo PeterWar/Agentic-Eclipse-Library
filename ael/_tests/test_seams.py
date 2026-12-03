@@ -146,7 +146,7 @@ def _stack(root, name, frames, geometry, **stack):
     p = root / f'{name}.json'
     p.write_text(json.dumps(dict(geometry=geometry, frames=frames,
                                  stack=dict(canvas='reference', base_instant='middle', empty_pixels='keep',
-                                            **(dict(moon_guard_px=2, limb_fade_px=4) | stack)))))
+                                            moon_guard_px=2, limb_fade_px=4) | stack)))
     said = []
     r = stack_from_config(p, root / f'out_{name}', progress=said.append)
     return r, json.loads(Path(r['receipt']).read_text()), said
@@ -400,3 +400,183 @@ def test_the_command_reads_an_image_and_says_where():
         assert main(['seams', '--input', str(root / 'layer.npy'), *base, '--levels', '--out', str(root / 'layer')]) == 2
         assert json.loads((root / 'layer' / 'seams.json').read_text())['verdict'] == 'NOT JUDGED'
         assert seams.FOLD_FAIL == 0.003 and seams.FOLD_WARN == 0.001 and seams.DEFAULT_MISMATCH == 0.02
+
+
+def test_each_level_of_entry_is_split_among_the_frames_that_reached_it():
+    from ael.stack import entry_shares
+    # Every frame fully in: the weights that give the least noise.
+    assert np.allclose(entry_shares(np.array([[1.], [2.], [5.]]), np.ones((3, 1)))[:, 0], [1 / 8, 2 / 8, 5 / 8])
+    # A frame that comes in where two are settled gets its level times the share it would have, however heavy it is.
+    for heavy in (1., 400.):
+        s = entry_shares(np.array([[1.], [1.], [heavy]]), np.array([[1.], [1.], [.25]]))[:, 0]
+        assert abs(s[2] - .25 * heavy / (2 + heavy)) < 1e-12 and abs(s.sum() - 1) < 1e-12
+    # Frames with equal levels can be sorted either way (three equal weights at 1, 1/2, 1/2).
+    assert np.allclose(entry_shares(np.ones((3, 1)), np.array([[1.], [.5], [.5]]))[:, 0], [2 / 3, 1 / 6, 1 / 6])
+    one = entry_shares(np.ones((3, 1)), np.array([[1.], [.5 + 1e-9], [.5]]))
+    other = entry_shares(np.ones((3, 1)), np.array([[1.], [.5], [.5 + 1e-9]]))
+    assert np.abs(one - other).max() < 1e-8
+    # Shares are positive, add up to one and move little when the levels move little, whatever the weights.
+    rng = np.random.default_rng(1)
+    w = rng.uniform(.01, 100, (9, 400))
+    level = rng.uniform(0, 1, (9, 400))
+    level[rng.integers(9, size=400), np.arange(400)] = 1
+    s = entry_shares(w, level)
+    assert np.allclose(s.sum(0), 1) and (s >= 0).all()
+    moved = np.clip(level + 1e-6 * rng.standard_normal(level.shape), 0, 1)
+    assert np.abs(entry_shares(w, moved) - s).max() < 1e-4
+    # No weight, no share; and nothing where no frame has weight.
+    assert entry_shares(np.array([[0.], [3.]]), np.ones((2, 1)))[:, 0].tolist() == [0.0, 1.0]
+    assert entry_shares(np.zeros((2, 1)), np.ones((2, 1))).sum() == 0
+
+
+def _bursts(root, *, shape=(260, 300), radius=70.0, shift=14.0, mismatch=.06):
+    """A totality as cameras take it: a burst of short exposures at each contact and a ladder up to 64 times longer in
+    between. The Moon moves, the mount drifts (the border of the sensor ends elsewhere in every frame, and not along one
+    line), a bright spot beside the limb burns the long exposures, and every frame has its own transparency (6 % from
+    the dimmest to the brightest). Returns the frames, the geometry and the scene without the Moon."""
+    h, w = shape
+    sun = (150.0, 130.0)
+    plan = [1, 1, 1, 1, 64, 64, 8, 64, 8, 64, 1, 1, 1, 1]
+    n = len(plan)
+    y, x = np.mgrid[:h, :w].astype(np.float64)
+
+    def scene(xs, ys):
+        r = np.hypot(xs - sun[0], ys - sun[1])
+        spot = 1 + 30 * np.exp(-((xs - (sun[0] - radius - 6)) ** 2 + (ys - sun[1]) ** 2) / (2 * 3.0 ** 2))
+        return 140 * (radius / np.maximum(r, 20)) ** 2.2 * spot
+
+    frames = []
+    for k, exposure in enumerate(plan):
+        t = k / (n - 1)
+        moon = (sun[0] + shift * (t - .5), sun[1] + .35 * shift * (t - .5))
+        dx, dy = 2.5 * np.cos(1.7 * k), 2.5 * np.sin(2.3 * k)
+        xs, ys = x + dx, y + dy                                   # where each native pixel looks, on the canvas
+        light = scene(xs, ys)
+        gain = 1 + mismatch * (((k * 7) % n) / (n - 1) - .5)
+        image = np.minimum(np.stack([light * .8, light, light * .9], -1) * exposure * gain + 100, 60000.0)
+        image[np.hypot(xs - moon[0], ys - moon[1]) <= radius] = 100
+        np.save(root / f'b{k}.npy', image.astype(np.float32))
+        frames.append(dict(path=f'b{k}.npy', kind='rgb', iso=100, exposure_s=float(exposure), black=100.0, white=60000.0,
+                           reference_to_input=[[1, 0, -dx], [0, 1, -dy]], moon_xy=[moon[0] - dx, moon[1] - dy],
+                           moon_radius_px=radius, time_s=float(k)))
+    geometry = dict(shape=[h, w], sun_xy=list(sun), sun_radius_px=radius - 3,
+                    moon_xy=[sun[0] - shift / 2, sun[1] - .35 * shift / 2], moon_radius_px=radius)
+    return frames, geometry, scene(x, y)
+
+
+def test_a_long_exposure_that_comes_in_among_short_ones_needs_its_share_and_not_a_wider_ramp():
+    from ael import seams
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        frames, geometry, truth = _bursts(root)
+        recipe = dict(base_instant='first', handover='gradual', taper_start=.5, limb_fade_px=12)
+        h, w = geometry['shape']
+        y, x = np.mgrid[:h, :w].astype(np.float64)
+        border = np.minimum(np.minimum(x, w - 1 - x), np.minimum(y, h - 1 - y))
+        off_the_spot = np.hypot(x - (geometry['sun_xy'][0] - geometry['moon_radius_px'] - 6), y - geometry['sun_xy'][1]) > 25
+
+        def read(run):
+            s = json.loads(Path(run['receipt']).read_text())['parameters']
+            near = [r for r in s['seams']['worst'] if r.get('outside_limb_px', 1e9) < 60]
+            geo = json.loads(Path(run['files']['geometry']).read_text())
+            limb = np.hypot(x - geo['moon_xy'][0], y - geo['moon_xy'][1]) - geo['moon_radius_px']
+            relative = np.load(run['files']['linear'])[..., 1] / truth - 1
+            ok = np.isfinite(relative)
+            fold = seams.fold_maps(np.where(ok, relative, np.nan), ok)[1]
+            zone = ok & (limb > 5) & (limb < 40) & off_the_spot
+            return s, near, float(fold[zone].max()), float(np.median(relative[zone]))
+
+        # With a ramp of the weight the stack fails, and a ramp three or six times wider does not cure it.
+        by_weight = {}
+        for fade in (4, 12, 24):
+            run, _, said = _stack(root, f'weight{fade}', frames, geometry, **(recipe | dict(limb_fade_px=fade)))
+            s, near, on_image, _ = read(run)
+            assert s['seams']['verdict'] == 'FAIL' and s['entry'] == dict(method='weight')
+            assert max(r['fold'] for r in near if r['kind'] == 'fold') > .01
+            assert any('stack.entry' in a and '"share"' in a for a in s['seams']['what_to_do'])
+            by_weight[fade] = (run, s, near, on_image)
+        folds = {fade: max(r['fold'] for r in v[2] if r['kind'] == 'fold') for fade, v in by_weight.items()}
+        assert folds[24] > .6 * folds[4]
+        assert any(r['length_px'] >= 250 for r in by_weight[12][1]['seams']['worst'] if r.get('outside_limb_px', 0) >= 60)
+        # By its share: no failing line beside the limb, in what the stack predicts and in the picture itself.
+        run, _, said = _stack(root, 'share', frames, geometry, entry='share', **recipe)
+        s, near, on_image, flux = read(run)
+        assert s['entry']['method'] == 'share' and s['entry']['pixels_where_a_frame_comes_in'] > 10000
+        short, _, _ = _stack(root, 'share4', frames, geometry, entry='share', **(recipe | dict(limb_fade_px=4)))
+        assert any('limb_fade_px' in a and '12' in a for a in short['seams']['what_to_do'])
+        assert not any(r['level'] == 'FAIL' for r in near)
+        assert max(r['fold'] for r in near if r['kind'] == 'fold') < folds[12] / 5
+        assert on_image < by_weight[12][3] / 4 and by_weight[12][3] > .008
+        assert all(r['length_px'] < 30 for r in s['seams']['worst'] if r.get('outside_limb_px', 0) >= 60)
+        assert abs(flux) < .03                                   # the light is the scene's, within what the frames disagree
+        assert any(line.startswith('seams, corona only: ') for line in said)
+        assert s['seams']['corona']['map'] == 'made from this stack' and 'no_seam_in_the_corona' in json.loads(
+            Path(run['receipt']).read_text())['gates']
+        # Where every frame is fully in, nothing changed: the weights of the least noise.
+        settled = (np.hypot(x - geometry['sun_xy'][0], y - geometry['sun_xy'][1]) > geometry['moon_radius_px'] + 45) & (border > 22)
+        a, b = np.load(run['files']['weight']), np.load(by_weight[12][0]['files']['weight'])
+        assert np.allclose(a[settled], b[settled], rtol=1e-6)
+        assert np.allclose(np.load(run['files']['linear'])[settled], np.load(by_weight[12][0]['files']['linear'])[settled],
+                           rtol=1e-5, equal_nan=True)
+        # The frames are measured: they disagree by more than is assumed, the verdict uses that and says what to do.
+        m = s['frame_mismatch']
+        assert m['assumed'] == .02 and .03 < m['measured'] < .09 and m['used'] == m['measured']
+        assert any('match_frames' in a for a in s['seams']['what_to_do'])
+        # Matched to the stack of all first, the ones that could be measured agree, and the picture is closer to the scene.
+        run, _, said = _stack(root, 'matched', frames, geometry, entry='share', match_frames=True, **recipe)
+        s, near, matched_on_image, flux = read(run)
+        m = s['match_frames']
+        assert m['applied'] is True and m['frames_matched'] >= 6 and m['frames_matched_by_one_scale'] >= 6
+        assert m['frames_left_as_they_are'] == 0 and .03 < m['measured_before'] < .09
+        assert s['frame_mismatch']['measured'] < .01 and s['frame_mismatch']['used'] == .02
+        assert any(line.startswith('frames matched: ') for line in said) and abs(flux) < .03
+        # A frame that could not be matched still disagrees as it did: the match earns nothing for it in the verdict.
+        from ael import stack as stack_module
+        faint, stack_module.MATCH_SCALE_MIN_DN = stack_module.MATCH_SCALE_MIN_DN, 1e9
+        try:
+            run, _, said = _stack(root, 'unmatched', frames, geometry, entry='share', match_frames=True, **recipe)
+        finally:
+            stack_module.MATCH_SCALE_MIN_DN = faint
+        s = json.loads(Path(run['receipt']).read_text())['parameters']
+        assert s['match_frames']['frames_left_as_they_are'] >= 6
+        assert s['frame_mismatch']['used'] == s['match_frames']['measured_before'] > .03
+        assert s['frame_mismatch']['kept_from_before_the_match'] == s['frame_mismatch']['used']
+        assert any('left as they are' in line for line in said)
+        # Recipes that cannot be: an unknown entry, the share or the match with two bands, and more memory than allowed.
+        for bad in (dict(entry='ramp'), dict(entry='share', band_sigma_px=6), dict(match_frames='yes'),
+                    dict(match_frames=True, band_sigma_px=6)):
+            raises(ValueError, lambda: _stack(root, 'bad', frames, geometry, **(recipe | bad)))
+        limit, stack_module.ENTRY_MEMORY_GIB = stack_module.ENTRY_MEMORY_GIB, 1e-6
+        try:
+            raises(ValueError, lambda: _stack(root, 'big', frames, geometry, entry='share', **recipe))
+            assert not (root / 'out_big').exists()
+        finally:
+            stack_module.ENTRY_MEMORY_GIB = limit
+
+
+def test_what_is_not_corona_gets_its_own_verdict():
+    from ael import seams
+    shape = (80, 120)
+    cut = np.zeros(shape, np.float32)
+    cut[:, 60:] = 1
+    trace = seams.Provenance(shape, 2, order=[0., 1.])
+    trace.add(0, np.ones(shape, np.float32))
+    trace.add(1, cut)                                            # the second frame starts all at once at column 60
+    whole = trace.report()
+    assert whole['verdict'] == 'FAIL' and 'corona' not in whole
+    core = np.zeros(shape, bool)
+    core[:, 55:66] = True                                       # ... where the picture is not corona
+    both = trace.report(protect=core)
+    assert both['verdict'] == 'FAIL' and both['corona']['verdict'] == 'PASS' and both['corona']['lines_found'] == 0
+    assert both['corona']['left_out_pixels'] == int(core.sum())
+    core[:40] = False                                           # half of the line is corona after all
+    assert trace.report(protect=core)['corona']['verdict'] == 'FAIL'
+    raises(ValueError, lambda: trace.report(protect=core[:10]))
+    # Weights that are decided once every frame is known add to the ones already given.
+    late = seams.Provenance(shape, 2, order=[0., 1.])
+    late.add(0, np.ones(shape, np.float32))
+    late.add(1, np.zeros(shape, np.float32))
+    where = np.flatnonzero(cut)
+    late.add_at(where, np.stack([np.zeros(where.size, np.float32), np.ones(where.size, np.float32)]))
+    assert np.array_equal(late.effective_frames(), trace.effective_frames())
+    raises(ValueError, lambda: late.add_at(where, np.ones((3, where.size), np.float32)))

@@ -26,6 +26,140 @@ def smoothstep(x, lo, hi):
     return q * q * (3 - 2 * q)
 
 
+def entry_shares(weight, level):
+    """The share of every frame of a pixel when each level of entry is split among the frames that have reached it.
+
+    ``weight`` and ``level``: ``(frames, pixels)``. The weight is what the frame would weigh once it is fully in
+    (exposure, saturation); the level says how far in it is, from 0 (not yet) to 1 (as far in as the frame that is
+    farthest in). Every slice of level goes to the frames whose level is at least that, in proportion to their
+    weights::
+
+        share_j = w_j * sum over m >= j of (L_m - L_m+1) / (w_1 + ... + w_m)      frames sorted by falling level
+
+    With every level at 1 this is ``w_j / sum(w)``, the weights that give the least noise. A frame that comes in where
+    others are settled gets its level times the share it would have, however much heavier it is than they are: a
+    ramp of the *weight* cannot do that, because a frame a hundred times heavier takes the pixel over in the first
+    hundredth of its ramp. Frames with equal levels can be sorted either way: the result is the same.
+
+    Returns float64 ``(frames, pixels)``. A column adds up to the highest level of the pixel among the frames that
+    have weight (1 when the levels were divided by it), and to 0 where no frame has weight."""
+    w = np.where(np.isfinite(weight) & (weight > 0), weight, 0).astype(np.float64)
+    lev = np.where(w > 0, np.clip(np.nan_to_num(level), 0, 1), 0).astype(np.float64)
+    order = np.argsort(-lev, axis=0, kind='stable')
+    ws = np.take_along_axis(w, order, 0)
+    ls = np.take_along_axis(lev, order, 0)
+    cum = np.cumsum(ws, 0)
+    step = ls - np.vstack([ls[1:], np.zeros((1, ls.shape[1]))])
+    per_weight = np.where(cum > 0, step / np.maximum(cum, 1e-300), 0)
+    part = ws * np.cumsum(per_weight[::-1], 0)[::-1]
+    out = np.empty_like(part)
+    np.put_along_axis(out, order, part, 0)
+    return out
+
+
+ENTRY_MEMORY_GIB = 6.0     # what "entry: share" may keep of the pixels where some frame is coming in
+MISMATCH_CELL_PX = 16      # the frames are compared with the stack in cells this wide
+MISMATCH_MIN_DN = 100.0    # a cell of a frame counts from this mean signal, in DN above black
+MISMATCH_RING = (1.15, 2.5)   # where, in solar radii from the Sun's centre
+MATCH_SIGMA_CELLS = 3.0    # match_frames: the ratio of a frame to the stack is smoothed over this many cells
+MATCH_SCALE_MIN_DN = 15.0  # match_frames: a frame too faint for a field gets one scale from the cells that hold this
+
+
+def frame_fields(cells, stack_cells, exposures):
+    """What brings each frame to the stack of all of them, at large scale (``stack.match_frames``).
+
+    Arguments as in :func:`frame_mismatch`. For every frame, its ratio to the stack in the cells where it is fully in
+    and holds ``MISMATCH_MIN_DN`` or more, smoothed with a Gaussian of ``MATCH_SIGMA_CELLS`` cells over those cells
+    only; away from them it tends to the median of the ratio. A frame with fewer than 50 such cells (the bursts of
+    the contacts, which only hold light beside the limb) gets one scale instead, the median of its ratio where it
+    holds ``MATCH_SCALE_MIN_DN`` or more: at that level an error of its black level counts for a percent or two,
+    and the row says "one scale". With fewer than 50 of those too it is left as it is.
+
+    Returns ``(fields, rows)``: float32 ``(frames, h, w)`` to divide each frame by, and what was done to each one.
+    Nothing is added to a frame and no value is moved from one place to another: each frame is multiplied by a smooth
+    factor so that, where they overlap, all agree with their own mean. What they disagreed about (the transparency
+    of the sky from one frame to the next, an exposure time, the brightness of the sky) no longer makes a step where
+    the stack changes its frames. It is a match of levels, not a physical correction: far from the Sun the frames
+    differ by their sky, which adds and does not multiply, so a matched stack is not for measuring the sky."""
+    cells = np.asarray(cells, np.float64)
+    ref = np.asarray(stack_cells, np.float64)
+    e = np.asarray(exposures, np.float64)
+    fields = np.ones(cells.shape, np.float32)
+    rows = []
+    with np.errstate(invalid='ignore', divide='ignore'):
+        ratio = cells/ref[None]
+    for k in range(len(cells)):
+        ok = np.isfinite(ratio[k]) & (ref > 0) & (ratio[k] > .5) & (ratio[k] < 2) & (cells[k]*e[k] >= MISMATCH_MIN_DN)
+        n = int(ok.sum())
+        if n < 50:
+            faint = np.isfinite(ratio[k]) & (ref > 0) & (ratio[k] > .5) & (ratio[k] < 2) & (cells[k]*e[k] >= MATCH_SCALE_MIN_DN)
+            m = int(faint.sum())
+            if m < 50:
+                rows.append(dict(matched='no: too little light where it overlaps the others', cells=m))
+                continue
+            scale = float(np.median(ratio[k][faint]))
+            fields[k] = np.clip(scale, .5, 2)
+            rows.append(dict(matched='one scale', cells=m, median=round(scale, 5), lowest=round(scale, 5), highest=round(scale, 5)))
+            continue
+        scale = float(np.median(ratio[k][ok]))
+        top = cv2.GaussianBlur(np.where(ok, ratio[k], 0).astype(np.float32), (0, 0), MATCH_SIGMA_CELLS)
+        under = cv2.GaussianBlur(ok.astype(np.float32), (0, 0), MATCH_SIGMA_CELLS)
+        fields[k] = np.clip((top+.05*scale)/(under+.05), .5, 2)
+        rows.append(dict(matched='yes', cells=n, median=round(scale, 5), lowest=round(float(fields[k][ok].min()), 5),
+                         highest=round(float(fields[k][ok].max()), 5)))
+    return fields, rows
+
+
+def frame_mismatch(cells, stack_cells, exposures, zone, names=None):
+    """How much the frames of a stack disagree about the same place, measured on them (after flux_scale).
+
+    ``cells``: ``(frames, h, w)``, the mean luminance of each frame in coarse cells (DN per second, NaN where the frame
+    was not fully in: beside its limb, near its ceiling, outside its sensor). ``stack_cells``: the same of the stack.
+    ``zone``: the cells that count (inner corona). A frame is measured where its cell holds ``MISMATCH_MIN_DN`` or more.
+
+    ``measured``: per cell seen by four frames or more, the gap between the 5th and the 95th percentile of their ratios
+    to the stack; then the median over those cells. It is what :func:`ael.seams.judge` calls the mismatch: the most
+    two frames disagree. ``per_frame`` has each frame's ``scale``, the median of its ratio to the stack: multiply its
+    flux_scale by it and the frames agree better. ``None`` when nothing could be measured."""
+    cells = np.asarray(cells, np.float64)
+    ref = np.asarray(stack_cells, np.float64)
+    e = np.asarray(exposures, np.float64)[:, None, None]
+    with np.errstate(invalid='ignore', divide='ignore'):
+        ratio = np.where(zone[None] & np.isfinite(cells) & (cells*e >= MISMATCH_MIN_DN) & np.isfinite(ref)[None] & (ref > 0)[None],
+                         cells/ref[None], np.nan)
+    per_frame = []
+    for k in range(len(ratio)):
+        n = int(np.isfinite(ratio[k]).sum())
+        row = dict(scale=round(float(np.nanmedian(ratio[k])), 5) if n >= 20 else None, cells=n)
+        if names is not None:
+            row = dict(frame=names[k], **row)
+        per_frame.append(row)
+    seen = np.isfinite(ratio).sum(0)
+    several = seen >= 4
+    if int(several.sum()) < 20:
+        return dict(measured=None, cells=int(several.sum()), frames_measured=sum(r['scale'] is not None for r in per_frame),
+                    per_frame=per_frame)
+    lo, hi = np.nanpercentile(ratio[:, several], [5, 95], axis=0)
+    scales = [r['scale'] for r in per_frame if r['scale'] is not None]
+    return dict(measured=round(float(np.median(hi-lo)), 5), cells=int(several.sum()),
+                frames_measured=len(scales), scales_range=[min(scales), max(scales)] if scales else None,
+                per_frame=per_frame)
+
+
+def entry_ramp(limb_distance, xx, yy, native_shape, guard, fade):
+    """How far in a frame is at each pixel, from 0 to 1 (``stack.entry: "share"``).
+
+    The product of one ramp ``fade`` px long per border of the frame's own: its limb plus the guard, and the four
+    edges of its sensor (``xx``, ``yy``: the pixel in the frame's native coordinates). A product and not the nearest
+    border: where two borders meet, at a corner, it has no crease. The first pixel of the sensor keeps a little
+    weight, so the picture loses no row or column."""
+    hn, wn = native_shape
+    r = smoothstep(limb_distance, guard, guard+fade)
+    for inside in (xx, wn-1-xx, yy, hn-1-yy):
+        r = r*smoothstep(inside+1, 0, fade)
+    return r
+
+
 def full_resolution_affine(matrix):
     """Half-resolution superpixel registration -> full-resolution pixel centres.
 
@@ -492,23 +626,34 @@ def limb_loss_profile(near, clean, near_moon, clean_moon, *, reach_px=8.0, step_
                 normalisation=round(norm, 6))
 
 
-def seam_advice(report, guard, fade):
+def seam_advice(report, guard, fade, *, handover='gradual', entry='share'):
     """What to try, in the words of the recipe, for the lines of a seams report (:func:`ael.seams.judge`)."""
     if report['verdict'] in ('PASS', 'NOT JUDGED'):
         return []
     advice = []
     worst = report['worst']
-    if any(r['probe'].startswith('exposure') for r in worst):
+    found = bool(report.get('lines_found'))
+    if found and entry != 'share':
+        advice.append('Set stack.entry to "share" and stack again. With "weight" every frame comes in from its own limb '
+                      'and from the border of its sensor by a ramp of its weight, and a long exposure that comes in '
+                      'where only short ones were takes the pixel over in a fraction of a pixel, however wide the ramp '
+                      'is: widening stack.limb_fade_px cures it only when every frame has about the same exposure.')
+    if found and handover != 'gradual' and any(r['probe'].startswith('exposure') for r in worst):
         advice.append('Where one exposure takes over from the next within a pixel or two (the lines shown by an '
                       '"exposure" probe): set stack.handover to "gradual" and stack again.')
-    near = [r for r in worst if not r['probe'].startswith('exposure') and r.get('outside_limb_px', 1e9) <= guard + fade + 8]
-    if near:
-        advice.append(f'Where frames enter beside their own limb within a pixel or two (the lines within '
-                      f'{guard + fade + 8:g} px of the Moon): widen stack.limb_fade_px (it is {fade:g}; try {max(12., 3 * fade):g}) '
-                      'and stack again. Never lower moon_guard_px below the declared limb loss to gain pixels.')
-    if any(r not in near and not r['probe'].startswith('exposure') for r in worst):
-        advice.append('Elsewhere a frame ends or is masked along that curve (its border, a cloud or defect mask): look at '
-                      'effective_frames.npy there and feather what cuts it.')
+    if found and entry == 'share' and fade < 12:
+        advice.append(f'With stack.entry "share" the share of a frame rises along stack.limb_fade_px, which is {fade:g}: '
+                      'set it to 12 and stack again.')
+    corona = report.get('corona')
+    if found and corona and not corona['lines_found']:
+        advice.append('Every line is where the picture is not corona (the limb, the chromosphere, a prominence, beads): the '
+                      'light does change there from frame to frame and the detail filters do not act on it. Nothing to '
+                      'change in the recipe for them: tell the user where they are.')
+    elif found and entry == 'share' and handover == 'gradual':
+        advice.append('The recipe already brings every frame in by its share (stack.entry "share", stack.handover '
+                      '"gradual"). A line that is left is a place where frames end or burn out within a pixel or two: open '
+                      'effective_frames.npy where the line says, and tell the user where it is before any filter. Never '
+                      'lower moon_guard_px below the declared limb loss to gain pixels.')
     if report.get('limb_fill'):
         advice.append(report['limb_fill'])
     advice.append('Do not move a threshold to move the line, and do not smooth or mask the filter layer over it: change '
@@ -534,10 +679,28 @@ def seam_lines(report):
         out.append(f"  {r['level']} · {r['kind']} · {value}, {r['length_px']:g} px long{where} · shown by \"{r['probe']}\"")
     if report['lines_found'] > 6:
         out.append(f"  ... and {report['lines_found'] - 6} more in the receipt")
+    corona = report.get('corona')
+    if corona:
+        out.append(f"seams, corona only: {corona['verdict']} · {corona['lines_found']} lines"
+                   + (f", up to {100 * corona['largest_fold']:.3f} % across 1 px" if corona['lines_found'] else '')
+                   + f" · {corona['left_out_pixels']} pixels of limb, chromosphere, prominences and beads left out "
+                   f"(map {corona['map']})")
+        for r in corona['worst'][:3]:
+            where = (f", {r['outside_limb_px']:g} px outside the limb at {r['around_moon_deg']:g} deg" if 'outside_limb_px' in r
+                     else f", around x={r['at_xy'][0]}, y={r['at_xy'][1]}")
+            value = (f"the number of frames changes x{r['fold']:g} between neighbouring pixels" if r['kind'] == 'grain'
+                     else f"up to {100 * r['fold']:.3f} % across {r['step_px']} px")
+            out.append(f"  {r['level']} · {r['kind']} · {value}, {r['length_px']:g} px long{where} · shown by \"{r['probe']}\"")
+    elif report.get('corona_not_judged'):
+        out.append(f"seams, corona only: NOT JUDGED ({report['corona_not_judged']})")
     out += [f"  -> {a}" for a in report.get('what_to_do', [])]
-    if report['verdict'] == 'FAIL':
+    judged = corona['verdict'] if corona else report['verdict']
+    if judged == 'FAIL':
         out.append('  The stack was written, but DO NOT FILTER IT YET: the detail filters would draw these lines. '
                    'See docs/SEAMS.md.')
+    elif report['verdict'] == 'FAIL':
+        out.append('  Every failing line is where the picture is not corona (limb, chromosphere, a prominence, beads): '
+                   'the detail filters do not act there. Tell the user, and go on. See docs/SEAMS.md.')
     return out
 
 
@@ -572,7 +735,7 @@ def coverage_from_config(config_path):
     return report
 
 
-def stack_from_config(config_path, out_dir, *, progress=print):
+def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fields=None):
     """Run a frozen stack recipe. Relative paths resolve against the JSON file.
 
     Single optical train/ISO only. Mixed optics must be distortion-corrected
@@ -608,7 +771,7 @@ def stack_from_config(config_path, out_dir, *, progress=print):
     if not np.isfinite(geo.sun_radius_px) or geo.sun_radius_px <= 0 or not np.isfinite(geo.sun_xy).all():
         raise ValueError('solar geometry must be finite with a positive radius')
     settings = cfg.get('stack', {})
-    keys(settings, 'canvas taper_start handover band_sigma_px clouds hot_pixels defects moon_guard_px limb_fade_px '
+    keys(settings, 'canvas taper_start handover entry match_frames inner_limit_core band_sigma_px clouds hot_pixels defects moon_guard_px limb_fade_px '
                    'gain_e_per_dn read_noise_dn base_instant empty_pixels fill_min_distance_px limb_loss '
                    'seams frame_mismatch', 'stack')
     for f in frames:
@@ -632,9 +795,29 @@ def stack_from_config(config_path, out_dir, *, progress=print):
         raise ValueError('handover must be exposure or gradual')
     ladder = sorted({float(f['exposure_s']) for f in frames})
     shorter = {e: max([s for s in ladder if s < e], default=None) for e in ladder}
+    # How a frame comes in from its own borders (its limb plus the guard, the edge of its sensor, its burnt pixels).
+    # 'weight': its weight rises along a ramp limb_fade_px long, from its limb only. A frame much heavier than the ones
+    # already there (an exposure of 1/8 s where only bursts of 1/3200 s were) then takes the pixel over in a fraction of
+    # a pixel, however long the ramp: the weights of all the frames that are starting carry the same factor, and it
+    # cancels. 'share': where some frame is coming in, the SHARE of each frame is decided once all are known
+    # (entry_shares): each one gets its level times the share it would have, so none can take over at once, and where
+    # all come in together the weights are the ones of 'weight'. It keeps those pixels of every frame in memory.
+    entry = settings.get('entry', 'weight')
+    if entry not in ('weight', 'share'):
+        raise ValueError('entry must be weight or share')
     band_sigma = float(settings.get('band_sigma_px', 0))
     if not np.isfinite(band_sigma) or band_sigma < 0:
         raise ValueError('band_sigma_px must be finite and >=0')
+    if entry == 'share' and band_sigma:
+        raise ValueError('entry "share" is not available with two bands (band_sigma_px > 0) yet')
+    # Frames never agree exactly about the same place (the sky's transparency and brightness change, an exposure time
+    # is a little off). With match_frames a first pass measures each frame against the stack of all, in coarse cells,
+    # and the stack is then made with every frame divided by that smooth ratio (frame_fields).
+    match = settings.get('match_frames', False)
+    if not isinstance(match, bool):
+        raise ValueError('match_frames must be true or false')
+    if match and band_sigma:
+        raise ValueError('match_frames is not available with two bands (band_sigma_px > 0) yet')
     gain = float(settings.get('gain_e_per_dn', 1))
     noise = float(settings.get('read_noise_dn', 3))
     guard = float(settings.get('moon_guard_px', 2))
@@ -645,6 +828,7 @@ def stack_from_config(config_path, out_dir, *, progress=print):
     seams_on = settings.get('seams', True)
     if not isinstance(seams_on, bool):
         raise ValueError('seams must be true or false')
+    mismatch_declared = 'frame_mismatch' in settings
     mismatch = float(settings.get('frame_mismatch', seams.DEFAULT_MISMATCH))
     if not np.isfinite(mismatch) or not 0 < mismatch < 1:
         raise ValueError('frame_mismatch is a fraction of the light: it must lie between 0 and 1')
@@ -746,7 +930,13 @@ def stack_from_config(config_path, out_dir, *, progress=print):
         hot = fit if hot is None else [h | f for h, f in zip(hot, fit)]
         del raw0
     out = Path(out_dir).resolve()
-    out.mkdir(parents=True, exist_ok=False)
+    if not _probe:
+        if out.exists():
+            raise FileExistsError(f'{out} exists: every run writes a new folder')
+        if match and _fields is None and len(frames) > 1:
+            progress('matching the frames: a first pass measures every frame against the stack of all')
+            _fields = stack_from_config(config_path, out_dir, progress=lambda *a, **k: None, _probe=True)
+        out.mkdir(parents=True, exist_ok=False)
     h, w = shape
     # Float64 accumulators avoid order-dependent loss in HDR exposure ladders.
     numerator = np.zeros((h,w,3), np.float64); denominator = np.zeros((h,w), np.float64)
@@ -766,11 +956,39 @@ def stack_from_config(config_path, out_dir, *, progress=print):
         fill = [np.zeros(numerator[box].shape, np.float64), np.zeros(denominator[box].shape, np.float64)]
     # What makes each pixel (docs/SEAMS.md). With two bands the light is in the coarse one, so its weights are followed.
     trace = None
-    if seams_on and len(frames) > 1:
+    if seams_on and len(frames) > 1 and not _probe:
         times = [f.get('time_s') for f in frames]
         timed = all(isinstance(t, (int, float)) and np.isfinite(t) for t in times) and len(set(times)) > 1
         trace = seams.Provenance((h, w), len(frames), order=times if timed else None,
                                  exposure=[float(f['exposure_s']) for f in frames])
+    # entry "share": the pixels where some frame is coming in (from the geometry alone), kept for every frame.
+    coming = None
+    if entry == 'share' and len(frames) > 1:
+        mask = np.zeros((h, w), bool)
+        for f, matrix, shp in zip(frames, matrices, shapes):
+            xx = matrix[0,0]*x+matrix[0,1]*y+matrix[0,2]
+            yy = matrix[1,0]*x+matrix[1,1]*y+matrix[1,2]
+            ramp = entry_ramp(np.hypot(xx-f['moon_xy'][0], yy-f['moon_xy'][1])-float(f['moon_radius_px']), xx, yy, shp,
+                              guard, fade)
+            mask |= (ramp > 0) & (ramp < 1)
+        where = np.flatnonzero(mask)
+        del mask, xx, yy, ramp
+        need = where.size*len(frames)*20/2**30
+        if need > ENTRY_MEMORY_GIB:
+            if not _probe:
+                out.rmdir()
+            raise ValueError(f'entry "share" would keep {need:.1f} GiB ({where.size} pixels where some frame is coming in, '
+                             f'{len(frames)} frames; the limit is {ENTRY_MEMORY_GIB:g}): shorten limb_fade_px or stack fewer '
+                             'frames at a time')
+        progress(f'entry by share: {where.size} pixels where some frame is coming in ({need:.2f} GiB kept)')
+        coming = dict(where=where, weight=np.zeros((len(frames), where.size), np.float32),
+                      ramp=np.zeros((len(frames), where.size), np.float32),
+                      rgb=np.zeros((len(frames), where.size, 3), np.float32))
+    # How much the frames disagree, measured on them: each one in coarse cells, to compare with the stack at the end.
+    coarse = None
+    if (seams_on or _probe) and len(frames) > 1 and not band_sigma:
+        size = (max(w//MISMATCH_CELL_PX, 1), max(h//MISMATCH_CELL_PX, 1))
+        coarse = dict(size=size, frames=np.full((len(frames), size[1], size[0]), np.nan, np.float32))
     for index, (f, matrix) in enumerate(zip(frames, matrices)):
         progress(f"stack {index+1}/{len(frames)}: {Path(f['path']).name}")
         value, ratio, pat = _prepare(f, base)
@@ -778,7 +996,16 @@ def stack_from_config(config_path, out_dir, *, progress=print):
         yy = (matrix[1,0]*x+matrix[1,1]*y+matrix[1,2]).astype(np.float32)
         rgb, support, footprint, taper = resample_frame(value, ratio, pat, xx, yy, hot=hot,
                                                        taper_start=taper_start)
+        if _fields is not None:
+            rgb = rgb/cv2.resize(_fields['fields'][index], (w, h), interpolation=cv2.INTER_LINEAR)[..., None]
         d = np.hypot(xx-f['moon_xy'][0], yy-f['moon_xy'][1])-float(f['moon_radius_px'])
+        if coarse is not None:
+            lum = (rgb[...,0]+2*rgb[...,1]+rgb[...,2])/4
+            full = (support >= .5) & (taper >= .999) & (d > guard+fade) & np.isfinite(lum)
+            share_in = cv2.resize(full.astype(np.float32), coarse['size'], interpolation=cv2.INTER_AREA)
+            total = cv2.resize(np.where(full, lum, 0).astype(np.float32), coarse['size'], interpolation=cv2.INTER_AREA)
+            coarse['frames'][index] = np.where(share_in >= .5, total/np.maximum(share_in, 1e-6), np.nan)
+            del lum, full, share_in, total
         if fill is not None:
             # This frame's corona up to its own limb, kept apart: it only goes where the stack is left with nothing.
             fw = np.where((support[box] >= .5) & (d[box] > fill_from),
@@ -789,8 +1016,18 @@ def stack_from_config(config_path, out_dir, *, progress=print):
         # The support threshold NEVER contains the limb ramp or exposure taper.
         support_sum += np.where(support >= .5, support, 0)
         footprint_sum += footprint
-        ramp = smoothstep(d, guard, guard+fade)
-        wt = np.where(support >= .5, support*taper*ramp, 0).astype(np.float32)
+        if entry == 'share':
+            # The frame steps back from its own burnt pixels along the same length, in space: where the brightness falls
+            # within a pixel or two (a prominence, a bead) a taper of the brightness alone ends in a single pixel.
+            burnt = (taper <= 0) & (footprint >= .5)
+            if burnt.any():
+                taper = taper*smoothstep(cv2.distanceTransform((~burnt).astype(np.uint8), cv2.DIST_L2, 5), 0, fade)
+            ramp = entry_ramp(d, xx, yy, value.shape[:2], guard, fade)
+            wt = np.where((support >= .5) & (ramp > 0), support*taper, 0).astype(np.float32)
+            del burnt
+        else:
+            ramp = smoothstep(d, guard, guard+fade)
+            wt = np.where(support >= .5, support*taper*ramp, 0).astype(np.float32)
         fine_weight = wt * float(f['exposure_s'])
         if handover == 'gradual' and shorter[float(f['exposure_s'])]:
             fine_weight = fine_weight / (taper + (1 - taper) * float(f['exposure_s']) / shorter[float(f['exposure_s'])])
@@ -808,12 +1045,46 @@ def stack_from_config(config_path, out_dir, *, progress=print):
             cw = np.where(good, wt/np.maximum(variance,1e-12), 0)
             coarse_num += cw[...,None]*low; coarse_den += cw
             rgb = rgb-low
+        weighted_pixels = int((fine_weight>0).sum())
+        if coming is not None:
+            at = coming['where']
+            kept = fine_weight.reshape(-1)[at]
+            coming['weight'][index] = kept
+            coming['ramp'][index] = np.where(kept > 0, ramp.reshape(-1)[at], 0)
+            coming['rgb'][index] = np.nan_to_num(rgb.reshape(-1, 3)[at])
+            fine_weight.reshape(-1)[at] = 0          # decided below, once every frame is known
+            del kept
         if trace is not None:
             trace.add(index, cw if band_sigma else fine_weight)
         numerator += fine_weight[...,None]*rgb
         denominator += fine_weight
-        frame_reports.append(dict(observed_pixels=int((support>=.5).sum()),
-                                  weighted_pixels=int((fine_weight>0).sum())))
+        frame_reports.append(dict(observed_pixels=int((support>=.5).sum()), weighted_pixels=weighted_pixels))
+    entry_report = dict(method=entry)
+    if coming is not None:
+        at = coming['where']
+        exposure = np.array([float(f['exposure_s']) for f in frames], np.float64)[:, None]
+        held = 0
+        for lo in range(0, at.size, 250000):
+            part = slice(lo, lo+250000)
+            wgt = coming['weight'][:, part].astype(np.float64)
+            ramp = np.where(wgt > 0, coming['ramp'][:, part].astype(np.float64), 0)
+            # Level 1 is the frame that is farthest in. While that frame burns out it gives the place up little by
+            # little (its ramp counts for as much of its weight as it still has): no frame holds a pixel with no weight.
+            lead = (ramp*np.minimum(wgt/exposure, 1)).max(0)
+            level = np.where(lead > 0, np.minimum(ramp/np.maximum(lead, 1e-300), 1), 0)
+            share = entry_shares(wgt, level)
+            decided = (share*wgt.sum(0)).astype(np.float32)
+            held += int(((level < 1) & (wgt > 0)).any(0).sum())
+            pixels = at[part]
+            numerator.reshape(-1, 3)[pixels] += np.einsum('nu,nuc->uc', decided.astype(np.float64),
+                                                         coming['rgb'][:, part].astype(np.float64))
+            denominator.reshape(-1)[pixels] += decided.sum(0, dtype=np.float64)
+            if trace is not None:
+                trace.add_at(pixels, decided)
+            del wgt, ramp, lead, level, share, decided
+        entry_report.update(pixels_where_a_frame_comes_in=int(at.size), pixels_where_a_frame_was_held_back=held,
+                            ramp_px=fade, kept_gib=round(at.size*len(frames)*20/2**30, 2))
+        del coming
     valid = (support_sum >= .5) & (denominator > 0)
     result = numerator/np.maximum(denominator[...,None],1e-30)
     if band_sigma:
@@ -821,10 +1092,81 @@ def stack_from_config(config_path, out_dir, *, progress=print):
         result += coarse_num/np.maximum(coarse_den[...,None],1e-30)
     result[~valid] = np.nan
     result = result.astype(np.float32)
+    mismatch_report = dict(declared=mismatch) if mismatch_declared else dict(assumed=mismatch)
+    if coarse is not None:
+        lum = (result[...,0]+2*result[...,1]+result[...,2])/4
+        seen = valid & np.isfinite(lum)
+        share_in = cv2.resize(seen.astype(np.float32), coarse['size'], interpolation=cv2.INTER_AREA)
+        total = cv2.resize(np.where(seen, lum, 0).astype(np.float32), coarse['size'], interpolation=cv2.INTER_AREA)
+        cells = np.where(share_in >= .5, total/np.maximum(share_in, 1e-6), np.nan)
+        cy, cx = np.mgrid[:coarse['size'][1], :coarse['size'][0]].astype(np.float64)
+        sx, sy = h/coarse['size'][1], w/coarse['size'][0]
+        rr = np.hypot((cx+.5)*sy-.5-(geo.sun_xy[0]-origin[0]), (cy+.5)*sx-.5-(geo.sun_xy[1]-origin[1]))/geo.sun_radius_px
+        if _probe:
+            fields, rows = frame_fields(coarse['frames'], cells, [float(f['exposure_s']) for f in frames])
+            before = frame_mismatch(coarse['frames'], cells, [float(f['exposure_s']) for f in frames],
+                                    (rr >= MISMATCH_RING[0]) & (rr <= MISMATCH_RING[1]))
+            return dict(fields=fields, measured_before=before['measured'],
+                        frames=[dict(frame=Path(f['path']).name, **row) for f, row in zip(frames, rows)])
+        found = frame_mismatch(coarse['frames'], cells, [float(f['exposure_s']) for f in frames],
+                               (rr >= MISMATCH_RING[0]) & (rr <= MISMATCH_RING[1]), names=[Path(f['path']).name for f in frames])
+        mismatch_report.update(found, where=f'{MISMATCH_RING[0]:g} to {MISMATCH_RING[1]:g} solar radii, cells of {MISMATCH_CELL_PX} px')
+        if found['measured'] is not None and not mismatch_declared:
+            mismatch = max(mismatch, found['measured'])       # never less than what is assumed without a measurement
+        left = [] if _fields is None else [r['frame'] for r in _fields['frames'] if r['matched'].startswith('no')]
+        if left and not mismatch_declared and _fields.get('measured_before'):
+            # Frames that could not be matched still disagree as they did: the match earns nothing for them.
+            mismatch = max(mismatch, _fields['measured_before'])
+            mismatch_report['kept_from_before_the_match'] = _fields['measured_before']
+        del lum, seen, share_in, total, cells, coarse
+    if _probe:
+        raise ValueError('match_frames needs at least two frames and one band')
+    mismatch_report['used'] = mismatch
+    match_report = dict(asked=match, applied=_fields is not None)
+    if _fields is not None:
+        done = [r for r in _fields['frames'] if r['matched'] == 'yes']
+        scaled = [r for r in _fields['frames'] if r['matched'] == 'one scale']
+        left = len(frames)-len(done)-len(scaled)
+        match_report.update(frames_matched=len(done), frames_matched_by_one_scale=len(scaled), frames_left_as_they_are=left,
+                            smoothed_over_px=MATCH_SIGMA_CELLS*MISMATCH_CELL_PX, measured_before=_fields.get('measured_before'),
+                            lowest=min((r['lowest'] for r in done+scaled), default=None),
+                            highest=max((r['highest'] for r in done+scaled), default=None), frames=_fields['frames'])
+        progress(f"frames matched: {len(done)} of {len(frames)} divided by their smooth ratio to the first stack and "
+                 f"{len(scaled)} by one scale each, too faint for more ({match_report['lowest']} to {match_report['highest']})"
+                 + (f"; {left} left as they are, with too little light where they overlap the others: for them the seams "
+                    'verdict keeps what the frames disagreed by before the match' if left else ''))
+        far = [r['frame'] for r in done if r['lowest'] < .9 or r['highest'] > 1.1]
+        if far:
+            match_report['more_than_10_percent'] = far
+            progress(f"  {len(far)} of them differ from the stack by more than 10 % somewhere (usually the sky, far from the "
+                     'Sun, brighter or darker in that frame): tell the user, and do not measure the sky on this stack')
     seam_report, seam_maps = None, {}
     if trace is not None:
-        seam_report = trace.report(valid, mismatch, keep_map=True,
+        # What is not corona (limb, chromosphere, prominences, beads): the light there changes from frame to frame and
+        # the detail filters do not act on it. A map given in the recipe (inner_limit_core.npy of an earlier
+        # `ael filters`) is a fixed reference; without one the map is made from this very stack, and the receipt says so.
+        core, core_map, core_why = None, None, None
+        if settings.get('inner_limit_core'):
+            core = np.asarray(io.load_array(_path(base, settings['inner_limit_core'])), bool)
+            if core.shape != (h, w):
+                raise ValueError(f'inner_limit_core must be a boolean map of the stack, {[h, w]}')
+            core_map = 'given in the recipe (stack.inner_limit_core)'
+        else:
+            try:
+                from .zones import inner_zones
+                with_moon = dataclasses.replace(outgeo, moon_xy=(moon['xy'][0]-origin[0], moon['xy'][1]-origin[1]),
+                                                moon_radius_px=moon['radius_px'])
+                core = inner_zones(result, valid, with_moon, return_clean=False).core
+                core_map = 'made from this stack'
+            except Exception as exc:                                         # noqa: BLE001  (no map: one verdict only)
+                core_why = f'{type(exc).__name__}: {exc}'
+        seam_report = trace.report(valid, mismatch, keep_map=True, protect=core,
                                    moon=(moon['xy'][0]-origin[0], moon['xy'][1]-origin[1], moon['radius_px']))
+        if 'corona' in seam_report:
+            seam_report['corona']['map'] = core_map
+        else:
+            seam_report['corona_not_judged'] = core_why or 'no map of what is not corona'
+        del core
         seam_maps = dict(effective_frames=np.where(valid, trace.effective_frames(), 0).astype(np.float32),
                          fold=seam_report.pop('fold', None))
         seam_report['weights_followed'] = 'coarse band' if band_sigma else 'stack'
@@ -876,9 +1218,28 @@ def stack_from_config(config_path, out_dir, *, progress=print):
                                     'followed. Look at it in the strongest filter layer.')
         if seam_report['verdict'] == 'PASS':
             seam_report['verdict'] = 'WARN'
+        if seam_report.get('corona', {}).get('verdict') == 'PASS':
+            seam_report['corona']['verdict'] = 'WARN'
+    if seam_report.get('corona', {}).get('passed') is not None:
+        gates['no_seam_in_the_corona'] = bool(seam_report['corona']['passed'])
     if seam_report['passed'] is not None:
         gates['no_seam_from_the_weights'] = bool(seam_report['passed'])
-    seam_report['what_to_do'] = seam_advice(seam_report, guard, fade)
+    seam_report['what_to_do'] = seam_advice(seam_report, guard, fade, handover=handover, entry=entry)
+    if mismatch_report.get('measured') is not None:
+        said = (f"frames: where they overlap they disagree by {100 * mismatch_report['measured']:.1f} % of the light (5th to 95th "
+                f"percentile, {mismatch_report['frames_measured']} of {len(frames)} frames measured against the stack). "
+                + ('The seams verdict uses the declared ' if mismatch_declared else 'The seams verdict uses ')
+                + f"{100 * mismatch:g} %.")
+        progress(said)
+        if not mismatch_declared and mismatch_report['measured'] > 1.5 * seams.DEFAULT_MISMATCH:
+            seam_report['what_to_do'].insert(0, (
+                f"The frames disagree by {100 * mismatch_report['measured']:.1f} %, more than the {100 * seams.DEFAULT_MISMATCH:g} % "
+                'that is assumed without a measurement, so every fold is that much larger. '
+                + ('They were matched already (stack.match_frames): what is left changes within a frame at a scale finer than '
+                   f'{MATCH_SIGMA_CELLS * MISMATCH_CELL_PX:g} px, or is in frames with too little light to be measured.'
+                   if _fields is not None else
+                   'Set stack.match_frames to true and stack again: every frame is then divided by its smooth ratio to the '
+                   'stack of all, and what is left is measured again.')))
     for line in seam_lines(seam_report):
         progress(line)
     base_report = dict(moon, canvas_xy=list(outgeo.moon_xy), empty_pixels_policy=policy, planned_from_geometry=planned,
@@ -886,7 +1247,8 @@ def stack_from_config(config_path, out_dir, *, progress=print):
                        empty_pixels_left=int(empty.sum()))
     receipt = io.write_receipt(out/'receipt.json', product='linear stack', inputs=inputs, outputs=files,
         parameters=dict(recipe=cfg, canvas=canvas, origin_reference_xy=origin, frames=frame_reports,
-                        base_instant=base_report, limb_margin=margin, seams=seam_report,
+                        base_instant=base_report, limb_margin=margin, entry=entry_report,
+                        frame_mismatch=mismatch_report, match_frames=match_report, seams=seam_report,
                         hot_pixels_per_plane=[] if hot is None else [int(a.sum()) for a in hot],
                         defects=settings.get('defects'),
                         median_rgb_dn_per_s=colour.tolist(), colour_region='all valid pixels, unbalanced sensor RGB'),
