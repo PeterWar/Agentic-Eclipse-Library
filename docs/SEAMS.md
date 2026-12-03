@@ -180,7 +180,8 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
   each stack, says the same: the layer of the old stack fails at those three places, with folds 9 to 27 times
   those of the other layer, and the layer of the cured stack introduces no line. The saved picture of that
   version, judged against the accepted one, fails at the same places (5 to 8 levels of 255 against 0.3 to 1.7);
-  the other way round the accepted picture introduces no line and removes fifteen. The same image against itself
+  the other way round the accepted picture introduces no line and removes fifteen (with arcs of 2°, one WARN at
+  the place described under "What is not solved", and seventeen removed). The same image against itself
   gives nothing, and a step planted along 30° of limb is found where it was planted. The cured stack alone gives
   130 candidates, the strongest a fold of 52 % at the chromosphere.
 - **A layer made on the older stack, on against off.** With the finishing layer of the older stack on, the picture
@@ -221,8 +222,9 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
   origin is open, one short stretch got slightly worse, and two did not come from the recipe of the stack at all.
   The command shows the one that stayed: at that place the cured stack still has a fold of 0.29 % (the old one had
   0.87 %), and 1.5 px closer to the limb its fold is larger than the old one's (0.27 % against 0.14 %), so the cure
-  itself fails there when it is judged against the old stack. In the strongest filter layer and on the saved
-  picture that place stays below what the accepted side shows.
+  itself fails there when it is judged against the old stack. In the strongest filter layer that place stays
+  below what the accepted side shows, with either arc. On the saved picture it does with the default arc; with
+  arcs of 2° it is a WARN: a fold of 4.4 levels of 255 where the older picture had 3.0.
 - **The change mixes two things**: what the new version puts and what a removed line took with it. A strong line
   has weaker lobes of the opposite sign on both sides, and they go when the line goes. Read the fold of each
   version in the report (`fold_new`, `fold_old`), not only the change.
