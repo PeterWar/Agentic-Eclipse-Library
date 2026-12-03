@@ -33,7 +33,7 @@ Each frame supplies:
 | `black`, `white` | Measured native DN, scalars or native-shaped arrays; never guessed from libraw |
 | `linearity_fraction` | Linear ceiling as fraction above black, default .95; **measure it for your camera** |
 | `reference_to_input` | 2x3 affine, **reference pixel centres → native input pixel centres**, full resolution |
-| `moon_xy`, `moon_radius_px` | Moon geometry of this exposure in its native visible sensor coordinates |
+| `moon_xy`, `moon_radius_px` | Moon geometry of this exposure in its native visible sensor coordinates. **The same radius for every frame**: the Moon keeps its size during a totality. Measure it on the shortest exposures, where nothing burns; on a long exposure the inner corona spills over the limb and the disc measures smaller. Each frame keeps its own `moon_xy`. `ael coverage` and `ael stack` say so when the radii differ by more than 1 px (a line `moon: WARN`, `parameters.moon_radius`, gate `one_moon_radius`): such a frame is taken to show corona where it shows its own Moon |
 | `dark` | Optional pedestal-inclusive master dark in native DN, matched to exposure and ISO; default black |
 | `flat` | Optional positive, normalised flat in native geometry; divided before resampling |
 | `flux_scale` | Measured positive scalar relative throughput, default 1 |
@@ -106,9 +106,20 @@ normalised interpolation. No reconstruction is made where every exposure clips.
   from 0 to 1, is split among the frames that have reached it in proportion to their weights
   (`ael.stack.entry_shares`): a frame that comes in where others are settled gets its level times the share it
   would have, however heavy it is, and where all come in together the weights are those of `"weight"`, the ones of
-  least noise. Each frame also steps back from its own burnt pixels along `limb_fade_px`, in space. It keeps the
+  least noise. Beside the limb the level of a frame is its ramp as a fraction of the ramp of the frame farthest
+  in. Each frame also steps back from its own burnt pixels along `limb_fade_px`, in space. It keeps the
   pixels where some frame is coming in, of every frame, in memory (0.7 GiB for 67 frames of 32 megapixels; it
   stops above 6 GiB), and is not available with two bands. The template uses `"share"`; the connectors do not yet.
+- `edges` (with `"entry": "share"`): what happens at the edges of the sensors, which end elsewhere in every frame
+  as soon as the mount drifts. `"common"` (default): the stack has data only where the sensor of **every** frame
+  has it. All the frames end together, none comes in alone, and nothing is left to draw; a ring as wide as the
+  frames drifted is left without data (18 to 21 px on the frames of 2026: 1.4 % of the canvas; the receipt says how
+  many pixels, `parameters.entry`). It stops if that keeps less than 90 % of what the frames cover: a frame that
+  points elsewhere is not a drift. `"own"`: every frame comes in from its own edges, by its own ramp whatever the
+  others do, and the frame that reaches farthest out on each side holds the rest (`ael.stack.edge_levels`). The
+  picture keeps that ring, and along a straight border nothing is drawn; but where the frames that reach farthest
+  on two sides are not the same (two of the four corners, when the drift is oblique) the border of the data is a
+  staircase of frame corners, and a short line stays there (2 lines of 33 px on the frames of 2026).
 - `match_frames` (default `false`): frames never agree exactly about the same place (the transparency and the
   brightness of the sky change during the totality, an exposure time is a little off). With `true` the stack is
   made twice: a first pass measures every frame against the stack of all in cells of 16 px, where the frame is

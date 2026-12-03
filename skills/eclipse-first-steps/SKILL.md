@@ -111,6 +111,11 @@ balance as channel ratios, no camera tone curve, no gamma, no export from a raw 
   linear intensity). The union of the Moon's positions in all frames leaves an irregular black stain, and their
   intersection a lens. `ael stack` writes the Moon of the base instant in its `geometry.json`; use that one in
   every later step.
+- **The Moon has one size: give every frame the same `moon_radius_px`**, the one measured on the shortest
+  exposures, where nothing burns. Each frame keeps its own `moon_xy`. On a long exposure the inner corona spills
+  over the limb and the dark disc measures smaller (10 px smaller on the 10 s frames of 2026). With that radius
+  the frame is taken to show corona where it shows its own Moon, and with its long exposure it takes those pixels
+  over. `ael coverage` and `ael stack` say so in a line that starts with `moon:`.
 - **Combine the exposure ladder** in linear light, weighting by exposure; a pixel is valid only where at least
   half a frame of real data supports it. Keep a map of valid pixels and one of coverage (frames per pixel).
 - **Let every frame come in and go out gradually: its share of the pixel, not only its weight.** Frames never
@@ -118,7 +123,9 @@ balance as channel ratios, no camera tone curve, no gamma, no export from a raw 
   keeps a fold that the detail filters draw as a fine line. A ramp of the weight is not enough with a ladder of
   exposures: a long exposure that comes in where only short ones were takes the pixel over at once, however long
   the ramp. Keep the three settings of the template: `"handover": "gradual"`, `"entry": "share"` (with
-  `"limb_fade_px": 12`) and `"match_frames": true`. Never pick frames by counting them ("where at least N are
+  `"limb_fade_px": 12`) and `"match_frames": true`. With `"entry": "share"` the stack has data only where every
+  frame has it: a ring at the border of the picture, as wide as the frames drifted, is left without data, and
+  `ael stack` says how many pixels. Put it in your report. Never pick frames by counting them ("where at least N are
   clean, use only those") and never cut a weight at a distance, a brightness or a frame border. What is under the
   Moon, saturated or without data stays at zero.
 - **Check saturation exposure by exposure.** Short frames may retain the inner corona even when the
@@ -158,7 +165,10 @@ disagree, follows its own weights and says whether they change frames abruptly a
 the light really changes from frame to frame and the detail filters do not act. **The corona verdict decides
 whether to filter**; the lines that only `seams:` lists are still in the stack, and the user must hear of them.
 
-Take the **first** row that fits:
+**First the `moon:` line, if there is one.** It says that the frames were given different Moon radii. Give all of
+them the radius of the shortest exposures and stack again before you read any verdict.
+
+Then take the **first** row that fits:
 
 | `seams, corona only:` | Do this |
 |---|---|
@@ -169,7 +179,9 @@ Take the **first** row that fits:
 | `PASS` | Go on. It vouches for the pixels that were judged and the patterns that were tried, no more: after `ael filters`, open `inner_limit_map.png` and check that no corona is coloured as limb, prominence or bead (what is coloured was not judged). |
 
 Whatever the row: the lines that `seams:` lists and the corona verdict does not are on the limb, a prominence or a
-bead — tell the user where. A line far from the Moon and from the border of the picture follows a mask you gave
+bead — tell the user where. One of them within a few pixels of the limb and shown by a long exposure
+(`"exposure 10 s"`, `"exposures 1 to 2 s"`) is not a prominence: that exposure is burnt there, or under its own
+Moon. Check its `moon_xy` and `moon_radius_px` before you go on. A line far from the Moon and from the border of the picture follows a mask you gave
 (a cloud, a defect): open `effective_frames.npy` there and feather that mask. If the `frames:` line still says more than 3 % with `"match_frames": true`, say so: the
 check has used that figure, and the receipt names the frames that could not be matched (`parameters.match_frames`).
 To compare two recipes, give both the same map of what is not corona (`"inner_limit_core"`). With clouds (two

@@ -55,7 +55,10 @@ Three settings of the stack recipe keep it from drawing these lines. The templat
   were weighs more than all of them together, so it takes the pixel over in a fraction of a pixel however long
   the ramp is. By shares, each level of entry is split among the frames that have reached it in proportion to
   their weights: a frame that comes in where the others are settled gets its level times the share it would
-  have, and where all the frames come in together the weights are the usual ones, those of the least noise.
+  have, and where all the frames come in together the weights are the usual ones, those of the least noise. At
+  the edges of the sensors, which end elsewhere in every frame as soon as the mount drifts, all the frames end
+  together: the stack has data only where every frame has it, and a ring as wide as the drift is left without
+  data (`"edges": "common"`, the default; `"own"` keeps the ring, and two corners then keep a short line).
 - **`"match_frames": true`**. The frames are first matched to the stack of all of them, at a scale of 48 px, so
   that they have less to disagree about. A seam needs two things, and this takes away most of the other one, as
   far as each frame has light enough to be measured.
@@ -164,6 +167,13 @@ corona, and what is marked is not judged: to compare two recipes give both the s
 verdict vouches for the pixels that were judged and the patterns that were tried, no more. With
 `"empty_pixels": "fill"` both verdicts are WARN at best: the border of the filled patch is not followed, and it is
 the licence the user chose.
+
+**The `moon:` line** comes before both verdicts when the frames were given Moon radii more than 1 px apart. The
+Moon has one size during a totality; a frame with a smaller radius (a long exposure, whose limb is overexposed)
+is taken to show corona where it shows its own Moon. Give every frame the radius of the shortest exposures and
+stack again: no verdict of that stack is a pass. In the same way, a line that only `seams:` lists, within a few
+pixels of the limb and shown by a long exposure, is not a prominence: that exposure is burnt there, or under its
+own Moon.
 
 **`frame_mismatch`** is the most that two frames disagree about the same pixel, as a fraction of the light. The
 stack measures it: in cells of 16 px between 1.15 and 2.5 solar radii, the gap between the 5th and the 95th
@@ -284,7 +294,7 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
   | Recipe | The frames disagree by | `seams:` | `seams, corona only:` |
   |---|---|---|---|
   | By weight, as it was | 6.3 % | FAIL, 43 lines | FAIL, 32 lines, up to 4.8 % |
-  | `"entry": "share"` | 6.3 % | FAIL, 44 lines | WARN, 36 lines, up to 2.7 % |
+  | `"entry": "share"` | 6.3 % | FAIL, 37 lines | WARN, 29 lines, up to 1.4 % |
   | `"entry": "share"` and `"match_frames": true` | 1.2 % (the check uses 2 %) | WARN, 6 lines, all on one prominence | WARN, 0 lines |
 
   No row is a PASS: the user of that run chose to fill 5,759 pixels beside the Moon, and the border of a fill is
@@ -294,6 +304,30 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
   the third rises by 8, 18 and 11 % at 5–8, 8–12 and 12–18 px from the limb and by nothing from 18 px on (nothing
   was measured closer than 5 px): where a long exposure is held back the short ones count for more. It takes 5.7
   minutes instead of 2.6.
+- **From zero a second time, with the three settings.** The same model, shut in again with the library as it then
+  was and the same RAW files, followed the template: `"handover": "gradual"`, `"entry": "share"`,
+  `"match_frames": true`, on a canvas that holds every frame (`"canvas": "union"`). Its stack: `seams: FAIL` with
+  19 lines, `seams, corona only: WARN` with 6. It said so in its report and went on, as the guide then told it
+  to. Two causes, neither of them in the first run:
+  - **The six lines ran along the four borders of the picture**, 4,600 to 6,950 px long. The frames had drifted
+    18 px one way and 21 px the other, so their sensors ended a few pixels apart. The bursts of the contacts
+    reached farthest, and a long exposure ended two to four pixels behind them. The level of a frame was its ramp
+    as a fraction of the ramp of the frame farthest in; near the border of the data both are small, and their ratio
+    grows within the lag between the two frames, not within the ramp (the share of the long exposure bent by 7 to
+    12 % per pixel where a ramp of 12 px bends by 3). Now all the frames end together at the edges of the sensors
+    (`"edges": "common"`): on the same recipe no line is left along any border, and 468,142 pixels, 1.4 % of the
+    canvas, are left without data. With `"edges": "own"`, each frame by its own ramp, the borders are clean too
+    and two corners keep a line of 33 px.
+  - **The failing lines were 4 to 5 px outside the limb**, shown by the exposures of 1, 2 and 10 s, which are
+    burnt there. The model had measured the Moon on every exposure and given each frame the radius it found:
+    452.8 px on the bursts, 443.1 px on the frames of 10 s, where the inner corona spills over the limb. Those
+    frames were then taken to show corona where they show their own Moon. With one radius for every frame no line
+    fails. The corona verdict had left those lines out, because the map made from that stack marked the pixels as
+    not corona. The stack now says `moon: WARN` when the radii differ, no verdict of such a stack is a pass, and
+    the guide says what a line shown by a long exposure beside the limb means.
+
+  With both corrected, that recipe gives `seams: WARN` with 3 lines (two on one prominence, one 8 px from the
+  limb) and `seams, corona only: WARN` with 0 lines: the warning that is left is the fill.
 - **This guide, read by a smaller model.** A smaller language model was given this library and nothing else, once
   for each of two cases. With the synthetic ladder and the default handover it read the WARN, set
   `"handover": "gradual"` in a new recipe, stacked again and got PASS. With three saved pictures (the previous
@@ -360,8 +394,12 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
   that cannot be matched at all keeps, for the verdict, what the frames disagreed by before the match.
 - **The lines that are not on corona are still in the stack.** The second verdict leaves them out because the
   detail filters do not act there; the linear stack and the display base keep them.
-- **One eclipse, one telescope.** The three settings were measured on the frames of 2026 and on a synthetic scene.
-  The recipe of the template has not yet been tried again from zero by a smaller model, nor on a second eclipse.
+- **One eclipse, one telescope.** The settings were measured on the frames of 2026 and on a synthetic scene. The
+  library as it is now has not yet been tried from zero by a smaller model, nor on a second eclipse.
+- **The edges of the sensors.** With `"edges": "common"` the ring where some frame has no data is left without
+  data: as wide as the frames drifted. With `"own"` it has data, and where the frames that reach farthest on two
+  sides are not the same (two corners, when the drift is oblique) the border of the data is a staircase of frame
+  corners and a short line stays.
 - **None of the three settings is a default,** `"entry": "share"` and `"match_frames"` do not work with two bands
   (`band_sigma_px`, the recipe for clouds), and the share stops above 6 GiB of kept pixels.
 - **Not every frame can be matched.** The bursts of the contacts hold too little light where they overlap the

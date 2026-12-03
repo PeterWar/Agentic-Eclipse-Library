@@ -15,11 +15,15 @@ of the day changed which frames made the pixel; what removed it was a recipe wit
   long frame that comes in where only short ones were takes the pixel over within a fraction of a pixel, however
   long the ramp: on 67 frames of the totality of 2026 the fold that the weights predict 6.4 px from the limb, for
   frames 2 % apart, was 1.29, 1.17 and 1.15 % with ramps of 4, 12 and 24 px. None of the three is a default:
-  - `stack.entry: "share"`: where some frame is coming in — beside its own limb, at the border of its sensor —
-    the share of each frame is decided once all are known (`ael.stack.entry_shares`): each level of entry is
-    split among the frames that have reached it, in proportion to their weights. A frame also steps back from
-    its own burnt pixels along `limb_fade_px`, in space. Where all the frames come in together the weights are
-    unchanged.
+  - `stack.entry: "share"`: where some frame is coming in beside its own limb, the share of each frame is
+    decided once all are known (`ael.stack.entry_shares`): each level of entry is split among the frames that
+    have reached it, in proportion to their weights. A frame also steps back from its own burnt pixels along
+    `limb_fade_px`, in space. Where all the frames come in together the weights are unchanged. At the edges of
+    the sensors, which end elsewhere in every frame when the mount drifts, all the frames end together
+    (`stack.edges: "common"`, the default with `"share"`): the stack has data only where every frame has it, and
+    a ring as wide as the drift is left without data (1.4 % of the canvas on those frames). `"own"` keeps the
+    ring: every frame comes in from its own edges by its own ramp (`ael.stack.edge_levels`), and two corners keep
+    a short line.
   - `stack.match_frames: true`: a first pass measures every frame against the stack of all, in cells of 16 px,
     and the stack is made with each frame divided by that ratio smoothed over 48 px (`ael.stack.frame_fields`).
     A frame too faint for that gets one scale; one that cannot be measured at all is left as it is, and the
@@ -29,17 +33,26 @@ of the day changed which frames made the pixel; what removed it was a recipe wit
     the inner limit finds not to be corona (`parameters.seams.corona`, gate `no_seam_in_the_corona`;
     `stack.inner_limit_core` gives a fixed map). The corona verdict is the one that decides whether to filter;
     the lines that only the first verdict lists are told to the user.
+  - **The Moon has one size.** `ael stack` and `ael coverage` say `moon: WARN` when the frames are given Moon
+    radii more than 1 px apart (`parameters.moon_radius`, gate `one_moon_radius`), and no seams verdict of such a
+    stack is a pass. A fit of the limb on a long exposure finds a smaller disc, because the inner corona spills
+    over it (443 px on frames of 10 s where the bursts give 453); with that radius the frame is taken to show
+    corona where it shows its own Moon.
 
   On those 67 frames, with one map of what is not corona and what the frames were measured to disagree by: by
-  weight, 6.3 % and 32 lines in the corona (FAIL); by shares, 6.3 % and 36 fainter ones (WARN); by shares with
+  weight, 6.3 % and 32 lines in the corona (FAIL); by shares, 6.3 % and 29 fainter ones (WARN); by shares with
   the frames matched, 1.2 % and none. The last is still a WARN, because corona beside the Moon was filled there
   and the border of a fill is not followed. The grain rises 8 to 18 % between 5 and 18 px from the limb. The
   recipe by weight is the one that a smaller model, shut in with the library and the RAW files, had reached by
   following the guide: six stacks, `seams: FAIL` on the six ([`docs/SEAMS.md`](docs/SEAMS.md), "What was
-  measured"). The template, the first-steps skill and the guide give `"entry": "share"`, `"limb_fade_px": 12`
-  and `"match_frames": true`. Neither works with two bands (`band_sigma_px`), and both connectors still stack as
-  before. Three tests more (`ael/_tests/test_seams.py`): the shares, the second verdict, and a totality with
-  bursts, a drifting sensor, a bright spot and frames 6 % apart, judged against the scene that made it.
+  measured"). A second run of the same model, with the three settings, is what showed the borders of the picture
+  and the size of the Moon: its stack had 6 lines along the four borders and failing lines 4 px from the limb;
+  with the edges in common and one radius, none in the corona. The template, the first-steps skill and the guide
+  give `"entry": "share"`, `"limb_fade_px": 12` and `"match_frames": true`. Neither works with two bands
+  (`band_sigma_px`), and both connectors still stack as before. Five tests more (`ael/_tests/test_seams.py`):
+  the shares, the second verdict, a totality with bursts, a drifting sensor, a bright spot and frames 6 % apart,
+  judged against the scene that made it, a long exposure that ends a few pixels behind a burst, and frames with
+  two Moon radii.
 - `ael stack` follows its own weights (`ael.seams.Provenance`): with the very weights of the stack it stacks a
   label per frame (time, each exposure against the others, two random ones) and judges the fold of the result
   across 1 px. It prints `seams: PASS | WARN | FAIL | NOT JUDGED` with the lines found, where they are and what to

@@ -400,6 +400,16 @@ The figures and the method are in [`SEAMS.md`](SEAMS.md). The lessons, for whoev
   times more than all of them: along any ramp of its weight it takes the pixel over in a fraction of a pixel.
   Widening the ramp from 4 to 24 px left the fold where it was. Most of it went by deciding the share of each
   frame once all are known (`"entry": "share"`), and the rest by matching the frames to one another first.
+- **The Moon has one size.** A fit of the limb on a long exposure finds a smaller disc, because the inner corona
+  spills over it: 443 px on the frames of 10 s where the bursts give 453. Given that radius, the frame is taken
+  to show corona where it shows its own Moon, and its long exposure makes it win. One radius for every frame,
+  measured on the shortest exposures; each frame keeps its own centre.
+- **Where frames end one by one, end them together.** A mount that drifts 20 px leaves the edge of every sensor
+  somewhere else. Each frame can come in from its own edge by a ramp, but the corners where two sides meet in a
+  different order have no good answer. A stack that only has data where every frame has it loses a ring 20 px
+  wide and has no border to draw.
+- **A ratio of two ramps is not a ramp.** Near the border of the data every ramp is small, and the ratio of two of
+  them grows within the lag between the two frames, however long the ramps are.
 - **Test the check on real frames before trusting what it lets through.** On real frames the stack failed its own
   check in six attempts out of six, and no advice in the guide cured it: the synthetic ladder the check had been
   tried on burned its long exposures beside the limb, so the case that fails was not in it. A smaller model, given
