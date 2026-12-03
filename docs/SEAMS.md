@@ -85,6 +85,13 @@ leaves out what is not corona. The fold is averaged over 6° of limb and a line 
 --min-arc-deg 1.5` looks for shorter lines and reads more noise, so run both. Angles are degrees clockwise from
 the top of the image.
 
+On real data the accepted arc often starts a fraction of a pixel farther out than some other stretch of the limb.
+A distance where the arc has no data, within 1 px of one where it has, is judged against the threshold of that
+nearest distance (never one closer in than `--from-px`). The printed line then ends with `N of them against the
+threshold of the nearest distance`, and the JSON has the count in `samples_on_borrowed_threshold`: say it with
+the verdict. Farther than 1 px from any distance with a reference there is no threshold, and the result is NOT
+JUDGED.
+
 `ael seams` exits with 0 (PASS, WARN or CANDIDATES), 1 (FAIL) or 2 (NOT JUDGED). `ael stack` exits with 0 whenever
 it made the stack, whatever the verdict: read its `seams:` line, or `parameters.seams.verdict` in `receipt.json`.
 `limb_folds.png` is the fold across 1 px, unrolled: the angle runs from left (0°, the top of the image) to right,
@@ -126,7 +133,7 @@ well away from the Moon and from saturation) and declare it. Do not lower it to 
 | **PASS** | With `--against`: the change introduced no line. Alone: nothing above the thresholds | Go on |
 | **WARN** / **FAIL** (only with `--against`) | The change introduced a line: there the new version has a fold that the other one has not. WARN is above everything the accepted arc shows, FAIL above twice it | The new recipe, layer or mask made it. Find which by changing one thing at a time, cure it there, and run again. **A WARN is not a pass**: on the 2026 image the lines marked by eye in one version were all at that level. Show the place to the user |
 | **CANDIDATES** (alone) | Lines along the limb that may be real structure or seams | It is not a verdict. Look at each place in the picture. A candidate is a seam only if the `seams:` verdict of the stack shows a line there, or if it moves or vanishes when the recipe changes. **Never cure a candidate that is real structure** |
-| **NOT JUDGED** | No threshold, no sample, or the reference arc has no data: none at all, or none at a distance where the rest of the limb has (a line there would have no threshold; the note says from where to where) | This is not a pass. Choose an arc with data at every distance, or leave those distances out with `--from-px` and `--reach-px` and say so |
+| **NOT JUDGED** | No threshold, no sample, or the reference arc has no data: none at all, or none at a distance where the rest of the limb has, nor within 1 px of it (a line there would have no threshold; the note says from where to where) | This is not a pass. Choose an arc with data at every distance, or leave those distances out with `--from-px` and `--reach-px` and say so |
 
 `worst` lists only the lines that the change introduced, strongest first: on a PASS it is empty. `removed` lists
 the lines that the other version had and the new one has not: that is how a cure is shown. Every line gives the
@@ -226,7 +233,11 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
   a distance where the accepted arc had no data (no threshold, and its samples still counted as judged), and
   shares that bend only along the diagonals (the bound read zero where the stack did fold). The three are
   tests now. The same reader found that the length of a line is the diagonal of the box that holds it, not the
-  length along the curve: the text above says so.
+  length along the curve: the text above says so. The second defect was first closed by refusing to judge
+  whenever the accepted arc lacked a distance. On a real image that refused everything, because the arc started
+  a fraction of a pixel farther out than another stretch of the limb. So a distance within 1 px of one with a
+  reference is now judged against that neighbour's threshold and counted apart, and a line planted on such a
+  distance fails; farther than that it is still NOT JUDGED.
 
 ## What is not solved
 

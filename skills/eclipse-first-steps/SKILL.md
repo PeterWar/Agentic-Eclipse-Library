@@ -175,7 +175,9 @@ python -m ael seams --input <new>.npy --against <previous>.npy --geometry stack/
 from the top of the image): ask the user for it, do not choose it yourself. A layer or a picture (`--levels`)
 without that arc is `NOT JUDGED`. `FAIL`: the change introduced a line; find which step made it by changing one thing at
 a time. `NOT JUDGED`: not a pass (if the note says that the arc has no data at some distances, ask the user for an
-arc that has, or leave those distances out with `--from-px` / `--reach-px` and say so). Without `--against` the command only lists `CANDIDATES`: beside the limb, real
+arc that has, or leave those distances out with `--from-px` / `--reach-px` and say so). If the printed line ends with
+`N of them against the threshold of the nearest distance`, the arc had no data at a distance within a pixel of one where
+it has: it was judged, say that number with the verdict. Without `--against` the command only lists `CANDIDATES`: beside the limb, real
 structure (the chromosphere, a prominence, a star) reads like a seam, so **never cure a candidate before you have
 seen it move or vanish with the recipe**. A `WARN` is not a pass: show the place to the user. For the first image
 there is no previous version: the `seams:` verdict of the stack is then the only judge.

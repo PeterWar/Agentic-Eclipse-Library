@@ -48,8 +48,11 @@ of the day changed which frames made the pixel; what removed it was a recipe wit
   `ael stack` and the axes of `limb_folds.png`. `ael seams` prints the judged fraction with one decimal.
 - A second reader with the code got three defects through, and they are closed. A bright line turned into a dark
   one of the same strength was listed as removed: it is now a line introduced (`sign_flip`). A line at a distance
-  where the reference arc had no data had no threshold, and its samples were still counted as judged: that is now
-  NOT JUDGED, and only samples that have a threshold are counted. And `share_turnover`, which the text called
+  where the reference arc had no data had no threshold, and its samples were still counted as judged: only samples
+  that have a threshold are counted now. Such a distance within 1 px of one that has a reference is judged against
+  that nearest threshold (real data does this where the arc starts a fraction of a pixel farther out than the rest
+  of the limb) and its samples are reported in `samples_on_borrowed_threshold`; farther than that the result is
+  NOT JUDGED. And `share_turnover`, which the text called
   exact, read zero where the shares bend only along the diagonals: it is now an upper bound in every direction.
   One test for the three. The length of a line is the diagonal of the box that holds it: the guide says so.
 

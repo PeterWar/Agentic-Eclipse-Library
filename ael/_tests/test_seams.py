@@ -347,6 +347,23 @@ def test_a_line_that_changes_sign_and_a_distance_without_reference_do_not_pass()
     # Leaving those distances out is a declared choice: then only what is left is judged, and the report says it.
     near = seams.limb_folds(layer + line, moon, against=layer, **dict(kw, valid=hole, reach_px=8))
     assert near['verdict'] == 'PASS' and near['reach_px'] == 8
+    # Real data does this at the edge: the accepted arc starts a quarter of a pixel farther out than some other
+    # corner. That distance is judged against the threshold of the nearest one, and the samples are counted...
+    edge = valid & ~((angle < 90) & (d < 1))
+    lean = seams.limb_folds(layer, moon, against=layer, **dict(kw, valid=edge))
+    assert lean['verdict'] == 'PASS' and 0 < lean['samples_on_borrowed_threshold'] < .01 * lean['samples_judged']
+    # ...and it is judged. Here the accepted arc starts three quarters of a pixel after the distance that is read:
+    # every sample has a borrowed threshold, and a line planted on that distance fails.
+    late = valid & ~((angle < 90) & (d < 1.5))
+    low = np.where(arc & (np.abs(d - 3.5) < .7), .03, 0)
+    only = seams.limb_folds(layer + low, moon, against=layer, **dict(kw, valid=late, from_px=3.5, reach_px=3.5))
+    assert only['verdict'] == 'FAIL' and only['samples_judged'] == only['samples_on_borrowed_threshold'] > 2000
+    assert all(r['distance_px'] == 3.5 and 198 <= r['at_deg'] <= 232 for r in only['worst'])
+    same = seams.limb_folds(layer, moon, against=layer, **dict(kw, valid=late, from_px=3.5, reach_px=3.5))
+    assert same['verdict'] == 'PASS' and same['samples_judged'] == only['samples_judged']
+    # More than a pixel away from any distance with a reference, there is nothing to borrow.
+    far = seams.limb_folds(layer, moon, against=layer, **dict(kw, valid=valid & ~((angle < 90) & (d < 3))))
+    assert far['verdict'] == 'NOT JUDGED' and 'no data from' in far['note'] and far['worst'] == []
 
 
 def test_the_command_reads_an_image_and_says_where():

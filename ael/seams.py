@@ -52,6 +52,7 @@ __all__ = ["FOLD_FAIL", "FOLD_WARN", "IMAGE_WARN", "GRAIN_WARN", "STEPS", "MIN_L
 FOLD_FAIL = 0.003        # across 1 px, fraction of the light: where lines were marked by eye on the 2026 image
 FOLD_WARN = 0.001        # the side accepted by eye read 0.0005 to 0.0009 (rms)
 IMAGE_WARN = 0.0015      # on an image (not a probe) the corona's own texture reads up to this across 1 px
+BORROW_PX = 1.0          # a distance without reference is judged against the nearest one that has it, this far at most
 GRAIN_WARN = 1.5         # the effective number of frames changing by this factor between neighbouring pixels
 STEPS = (1, 2, 4)        # px across which a fold is measured; only the fold across 1 px is judged
 MIN_LENGTH = 30          # px: a seam is a line; anything shorter is not judged as one
@@ -409,7 +410,10 @@ def limb_folds(image, moon, *, against=None, valid=None, protect=None, relative:
     3 px of missing data, plus the step: where the data starts 2 px outside the limb, the first reading is at 6 px.
     ``worst`` says where: angles, distance, step and value. NOT JUDGED (``passed`` is ``None``) when no threshold
     can be set, no sample could be measured, or the reference arc has no data at a distance where the rest of the
-    surroundings has (a line there would have no threshold): a control that measured nothing has not passed.
+    surroundings has, nor within 1 px of it (a line there would have no threshold): a control that measured nothing
+    has not passed. A distance without reference beside one that has it is judged against that neighbour's threshold
+    (the rows are closer than a pixel; never a neighbour closer in than ``from_px``), and
+    ``samples_on_borrowed_threshold`` counts those samples.
     ``judged_fraction`` says how much of the surroundings had data and a threshold; ``maps`` has the judged fold for
     every step (distance x angle; the change when there is ``against``), ``distance_px`` and ``angle_deg`` its axes."""
     def luminance(img):
@@ -489,7 +493,25 @@ def limb_folds(image, moon, *, against=None, valid=None, protect=None, relative:
         fa = FOLD_FAIL if fail_at is None else float(fail_at)
         wa = (FOLD_WARN if old is not None else IMAGE_WARN) if warn_at is None else float(warn_at)
         thresholds[1] = (np.full(len(dist), wa), np.full(len(dist), fa))
-    # A sample is judged only where there is a threshold for its distance: the reference arc may have no data there.
+    # A distance where the reference arc has no data, beside one where it has: the unrolled rows are closer than a
+    # pixel and read almost the same pixels, so it is judged against the threshold of the nearest distance that has
+    # one, up to BORROW_PX away, and those samples are counted. Farther than that it has no threshold. Nothing is
+    # borrowed from closer in than from_px, where the edge of the disc reads high.
+    borrowed = 0
+    if reference_arc is not None:
+        for h, (warn_thr, fail_thr) in list(thresholds.items()):
+            have = np.nonzero(np.isfinite(warn_thr) & (dist >= from_px))[0]
+            lacking = np.nonzero(~np.isfinite(warn_thr) & judged & np.isfinite(maps[h]).any(axis=1))[0]
+            if not len(have) or not len(lacking):
+                continue
+            warn_thr, fail_thr = warn_thr.copy(), fail_thr.copy()
+            for i in lacking:
+                j = have[int(np.argmin(np.abs(dist[have] - dist[i])))]
+                if abs(dist[j] - dist[i]) <= BORROW_PX + 1e-6:
+                    warn_thr[i], fail_thr[i] = warn_thr[j], fail_thr[j]
+                    borrowed += int(np.isfinite(maps[h][i]).sum())
+            thresholds[h] = (warn_thr, fail_thr)
+    # A sample is judged only where there is a threshold for its distance.
     measured = {h: np.isfinite(maps[h]) & judged[:, None] for h in thresholds}
     counted = {h: int((measured[h] & np.isfinite(thresholds[h][0])[:, None]).sum()) for h in thresholds}
     orphan = {h: dist[(measured[h] & ~np.isfinite(thresholds[h][0])[:, None]).any(axis=1)] for h in thresholds}
@@ -499,7 +521,7 @@ def limb_folds(image, moon, *, against=None, valid=None, protect=None, relative:
                 steps_judged=sorted(thresholds), from_px=from_px, reach_px=reach_px, min_arc_deg=min_arc_deg,
                 reference_arc=list(reference_arc) if reference_arc is not None else None,
                 exclude_arcs=[list(a) for a in exclude_arcs],
-                samples_judged=sum(counted.values()),
+                samples_judged=sum(counted.values()), samples_on_borrowed_threshold=borrowed,
                 judged_fraction=round(max(counted.values()) / cells, 4) if counted and cells else 0.0)
     extra = dict(distance_px=dist, angle_deg=ang, maps=maps)
 
@@ -516,9 +538,9 @@ def limb_folds(image, moon, *, against=None, valid=None, protect=None, relative:
     for h in sorted(orphan):
         if len(orphan[h]):
             return not_judged(f"the reference arc has no data from {orphan[h].min():g} to {orphan[h].max():g} px outside the limb "
-                              f"(fold across {h} px), where the rest of the surroundings has: a line there would have no "
-                              "threshold. Choose an arc with data at every distance, or leave those distances out "
-                              "(from_px, reach_px) and say so")
+                              f"(fold across {h} px), nor within {BORROW_PX:g} px of there, where the rest of the surroundings "
+                              "has: a line there would have no threshold. Choose an arc with data at every distance, or "
+                              "leave those distances out (from_px, reach_px) and say so")
     found = []
     for h, (warn_thr, fail_thr) in thresholds.items():
         f = maps[h]

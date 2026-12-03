@@ -185,7 +185,9 @@ def main(argv=None):
         print(f"seams: {r['verdict']} · {r['lines_found']} {what}"
               + (f", {r['lines_removed']} removed" if a.against else "")
               + f" · {r['samples_judged']} samples judged ({100 * r['judged_fraction']:.1f} % of the surroundings of the "
-                f"Moon)", file=sys.stderr)
+                f"Moon)"
+              + (f" · {r['samples_on_borrowed_threshold']} of them against the threshold of the nearest distance"
+                 if r.get("samples_on_borrowed_threshold") else ""), file=sys.stderr)
         for w in r["worst"][:8]:
             print(f"  {w['level']} · {w['from_deg']:g} to {w['to_deg']:g} deg, {w['distance_px']:g} px outside the limb, "
                   f"across {w['step_px']} px: {w['fold']:g} (threshold {w['threshold']:g})"
