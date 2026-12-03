@@ -55,8 +55,9 @@ the seven places where they were measured. It did not end everything: see "What 
    the disc — that read like a seam, often a hundred times stronger. Given the same image made by another recipe
    or in the previous version (`--against`), what both share cancels exactly and what is left is what the change
    did: the lines it introduced fail, the lines it removed are listed. Alone, the command only lists candidates.
-3. **`ael.seams.share_turnover`** is the exact bound for small cases where every weight map can be kept: the
-   largest fold that any per-frame errors can make.
+3. **`ael.seams.share_turnover`** is an upper bound for small cases where every weight map can be kept: no
+   per-frame errors can make a larger fold, in any direction. It is reached where all the shares bend across the
+   same curve, which is what a seam is.
 
 ## The commands
 
@@ -102,8 +103,8 @@ the canvas per label, about seven for a ladder of five exposures).
 | **FAIL** | A line of 0.3 % or more: the level the author marked by eye | **Do not filter this stack.** Change the recipe and stack again |
 | **NOT JUDGED** | One frame, no pixel to judge, or the check turned off | This is not a pass. Say that seams were not checked |
 
-Each line says how strong, how long, where (px outside the limb and degrees around the Moon) and which label
-shows it:
+Each line says how strong (its peak), how long (the diagonal of the box that holds it, not the length along the
+curve), where (px outside the limb and degrees around the Moon) and which label shows it:
 
 - `"exposure 0.008 s"`: the frames of that exposure take over, or give way, within a pixel or two. It runs along
   an isophote, where that exposure nears saturation. **Cure:** `"handover": "gradual"`.
@@ -125,12 +126,14 @@ well away from the Moon and from saturation) and declare it. Do not lower it to 
 | **PASS** | With `--against`: the change introduced no line. Alone: nothing above the thresholds | Go on |
 | **WARN** / **FAIL** (only with `--against`) | The change introduced a line: there the new version has a fold that the other one has not. WARN is above everything the accepted arc shows, FAIL above twice it | The new recipe, layer or mask made it. Find which by changing one thing at a time, cure it there, and run again. **A WARN is not a pass**: on the 2026 image the lines marked by eye in one version were all at that level. Show the place to the user |
 | **CANDIDATES** (alone) | Lines along the limb that may be real structure or seams | It is not a verdict. Look at each place in the picture. A candidate is a seam only if the `seams:` verdict of the stack shows a line there, or if it moves or vanishes when the recipe changes. **Never cure a candidate that is real structure** |
-| **NOT JUDGED** | No threshold, no sample, or the reference arc has no data | This is not a pass |
+| **NOT JUDGED** | No threshold, no sample, or the reference arc has no data: none at all, or none at a distance where the rest of the limb has (a line there would have no threshold; the note says from where to where) | This is not a pass. Choose an arc with data at every distance, or leave those distances out with `--from-px` and `--reach-px` and say so |
 
 `worst` lists only the lines that the change introduced, strongest first: on a PASS it is empty. `removed` lists
 the lines that the other version had and the new one has not: that is how a cure is shown. Every line gives the
-fold of both versions along its arc (`fold_new`, `fold_old`). Read `samples_judged` and `judged_fraction`: a check
-that measured half the limb has checked half the limb.
+fold of both versions along its arc (`fold_new`, `fold_old`). A line that changed sign — bright in one version,
+dark in the other — is a new line, not a removed one: it is in `worst`, with `sign_flip` true, whenever the new
+fold alone is above the threshold. Read `samples_judged` and `judged_fraction`: a check that measured half the
+limb has checked half the limb, and only samples that have a threshold are counted.
 
 **Two comparisons, two questions.** The new version against the previous one says what the change of recipe did.
 The picture with a layer against the picture without it says what that layer draws. They need not agree, and
@@ -206,8 +209,9 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
   there, none, with either arc. Judged against the previous version, the same picture shows none of them: both
   versions had the layer.
 - **A synthetic ladder through `ael stack`** (76 frames, five exposures from 1/2000 to 1/8 s, the same geometry):
-  with the default `"handover": "exposure"` the verdict is WARN, 0.24 % along 1400 px of the isophote where
-  1/125 s nears saturation; with `"gradual"` it is PASS, 0.08 %. The limb ramp makes no line in either. A ramp of
+  with the default `"handover": "exposure"` the verdict is WARN: a connected line of pixels at 0.1 % or more,
+  1400 px from end to end, with a peak of 0.24 %, on the isophote where 1/125 s nears saturation; with
+  `"gradual"` it is PASS, 0.08 %. The limb ramp makes no line in either. A ramp of
   0.05 px, almost a cut, reads 0.35 % at 3 to 5 px from the limb.
 - **This guide, read by a smaller model.** A smaller language model was given this library and nothing else, once
   for each of two cases. With the synthetic ladder and the default handover it read the WARN, set
@@ -217,6 +221,12 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
   not a proof. Four things it found unclear are now stated above: where the reference arc comes from, that a
   layer in display levels has no fixed levels, what `worst` and `removed` list, and that the two comparisons
   answer different questions.
+- **What a second reader got through, now closed.** A reviewer with the code planted three defects that the
+  checks let pass: a bright line turned into a dark one of the same strength (read as a line removed), a line at
+  a distance where the accepted arc had no data (no threshold, and its samples still counted as judged), and
+  shares that bend only along the diagonals (the bound read zero where the stack did fold). The three are
+  tests now. The same reader found that the length of a line is the diagonal of the box that holds it, not the
+  length along the curve: the text above says so.
 
 ## What is not solved
 
@@ -228,7 +238,8 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
   non-linearity near the ceiling. A PASS is "none of the tested patterns makes a line".
 - **Nothing after the stack is followed**: the fusion of two telescopes, a mask, a layer inherited from an older
   version. Only `ael seams` on the result can find those, and it finds lines parallel to the Moon's limb, not
-  along an isophote or the border of a frame.
+  along an isophote, the border of a frame, the edge of a mask or the border between two telescopes. There,
+  measure by hand: profiles across that contour, along its normal, on the saved file, with the layer on and off.
 - **A line that both versions share is not seen.** That is what judging a change means. A layer inherited from an
   older stack, a mask or a retouch that was already there must be judged on against off, and no command lists
   those layers for you.

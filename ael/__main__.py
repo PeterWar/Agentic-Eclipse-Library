@@ -188,7 +188,8 @@ def main(argv=None):
                 f"Moon)", file=sys.stderr)
         for w in r["worst"][:8]:
             print(f"  {w['level']} · {w['from_deg']:g} to {w['to_deg']:g} deg, {w['distance_px']:g} px outside the limb, "
-                  f"across {w['step_px']} px: {w['fold']:g} (threshold {w['threshold']:g})", file=sys.stderr)
+                  f"across {w['step_px']} px: {w['fold']:g} (threshold {w['threshold']:g})"
+                  + (" · the line changed sign" if w.get("sign_flip") else ""), file=sys.stderr)
         if r["verdict"] == "CANDIDATES":
             print("  These are candidates, not a verdict: " + r["note"], file=sys.stderr)
         return 1 if r["verdict"] == "FAIL" else 0

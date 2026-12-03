@@ -103,7 +103,7 @@ def test_nothing_measured_is_not_a_pass():
     assert r['verdict'] == 'NOT JUDGED' and 'reference arc' in r['note']
 
 
-def test_the_exact_bound_sees_a_swap_that_the_probes_miss():
+def test_the_bound_sees_a_swap_that_the_probes_miss():
     from ael import seams
     shape = (60, 80)
     x = np.mgrid[:shape[0], :shape[1]][1]
@@ -117,7 +117,7 @@ def test_the_exact_bound_sees_a_swap_that_the_probes_miss():
     bound = seams.share_turnover(weights)
     assert abs(float(bound[1].max()) - 1.0) < 1e-6                   # every share changes by a half: any fold up to the mismatch
     assert 0.02 * float(bound[1].max()) > seams.FOLD_FAIL
-    # And it is a bound: along the rows and the columns no probe reads more.
+    # And it is a bound: no probe reads more, as the folds are measured (in any direction).
     trace, weights, _ = _by_hand(lambda d: d > 6, n=12, shape=(260, 260), radius=70.0)
     weights = [w[60:200, 60:200] for w in weights]
     part = seams.Provenance((140, 140), 12)
@@ -127,9 +127,17 @@ def test_the_exact_bound_sees_a_swap_that_the_probes_miss():
     inner = bound > 0
     assert inner.any()
     for m in part.probes().values():
-        rows = np.zeros(m.shape); cols = np.zeros(m.shape)
-        rows[:, 1:-1] = np.abs(m[:, :-2] - 2 * m[:, 1:-1] + m[:, 2:]); cols[1:-1] = np.abs(m[:-2] - 2 * m[1:-1] + m[2:])
-        assert (np.nan_to_num(np.maximum(rows, cols))[inner] <= bound[inner] + 1e-5).all()
+        assert (seams.fold_maps(m, steps=(1,))[1] <= bound + 1e-5).all()
+    # Shares that bend along the diagonals only (the corner where two tapers meet) have no second difference along
+    # the rows or the columns, and the stack still folds there: the bound holds in every direction.
+    y, x = np.mgrid[-7:8, -7:8].astype(np.float64)
+    corner = [0.5 - 0.01 * x * y, 0.5 + 0.01 * x * y]
+    trace = seams.Provenance(corner[0].shape, 2, random=0)
+    for k, w in enumerate(corner):
+        trace.add(k, w)
+    bound = seams.share_turnover(corner, steps=(1,))[1]
+    read = seams.fold_maps(trace.probes()['time'], steps=(1,))[1]
+    assert read[7, 7] > 0.009 and abs(float(bound[7, 7]) - 0.01) < 1e-5 and (read <= bound + 1e-6).all()
     raises(ValueError, lambda: seams.share_turnover([]))
 
 
@@ -303,6 +311,42 @@ def test_the_change_is_judged_and_real_structure_beside_the_limb_is_not():
     found = seams.limb_folds(layer_new, moon, against=layer, valid=valid, relative=False, reference_arc=(0, 90))
     assert found['verdict'] == 'FAIL' and all(196 <= r['at_deg'] <= 234 for r in found['worst'])
     assert seams.limb_folds(layer, moon, against=layer, valid=valid, relative=False, reference_arc=(0, 90))['verdict'] == 'PASS'
+
+
+def test_a_line_that_changes_sign_and_a_distance_without_reference_do_not_pass():
+    """Two ways a line got through: a bright line turned dark read as "removed", and a line at a distance where the
+    accepted arc has no data had no threshold and its samples were counted as judged."""
+    from ael import seams
+    image, d, angle, valid, moon = _corona()
+    arc = (angle >= 200) & (angle < 230)
+    layer = .5 + .05 * np.cos(np.radians(3 * angle)) * np.exp(-d / 40) + .004 * np.sin(d / 1.7) * np.cos(np.radians(40 * angle))
+    band = np.where(arc & (np.abs(d - 9) < .7), .03, 0)
+    kw = dict(valid=valid, relative=False, reference_arc=(0, 90))
+    turned = seams.limb_folds(layer - band, moon, against=layer + band, **kw)
+    top = turned['worst'][0]
+    assert turned['verdict'] == 'FAIL' and top['sign_flip'] and top['introduced'] and abs(top['distance_px'] - 9) <= 1.5
+    assert all(198 <= r['at_deg'] <= 232 for r in turned['worst'] if r['level'] == 'FAIL')
+    # The new line is as strong as the old one, not stronger: only its sign says that it is new.
+    assert top['fold_new'] <= 1.01 * top['fold_old']
+    # A faint residue of the other sign, under the threshold, is still a removal.
+    cured = seams.limb_folds(layer - .002 * band, moon, against=layer + band, **kw)
+    assert cured['verdict'] == 'PASS' and cured['lines_removed'] >= 1
+    # In linear light too: a step of half a percent up that becomes half a percent down.
+    stepped = arc & (d > 9)
+    linear = seams.limb_folds(image * np.where(stepped, .995, 1.), moon, against=image * np.where(stepped, 1.005, 1.), valid=valid)
+    assert linear['verdict'] == 'FAIL' and any(r['sign_flip'] for r in linear['worst'])
+    # The accepted arc has no data from 14 to 26 px and a line is planted at 20 px, somewhere else: there is no
+    # threshold for it. That is not judged, the note says where, and those samples are not counted.
+    line = np.where(arc & (np.abs(d - 20) < .7), .03, 0)
+    hole = valid & ~((angle < 90) & (d > 14) & (d < 26))
+    seen = seams.limb_folds(layer + line, moon, against=layer, **kw)
+    assert seen['verdict'] == 'FAIL' and any(abs(r['distance_px'] - 20) <= 1.5 for r in seen['worst'])
+    blind = seams.limb_folds(layer + line, moon, against=layer, **dict(kw, valid=hole))
+    assert blind['verdict'] == 'NOT JUDGED' and blind['passed'] is None and 'no data from' in blind['note']
+    assert blind['worst'] == [] and blind['judged_fraction'] < .6 * seen['judged_fraction']
+    # Leaving those distances out is a declared choice: then only what is left is judged, and the report says it.
+    near = seams.limb_folds(layer + line, moon, against=layer, **dict(kw, valid=hole, reach_px=8))
+    assert near['verdict'] == 'PASS' and near['reach_px'] == 8
 
 
 def test_the_command_reads_an_image_and_says_where():

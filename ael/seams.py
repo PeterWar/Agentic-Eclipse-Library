@@ -21,8 +21,8 @@ This module looks at the **cause**, without looking at the picture:
   recipe.
 * :func:`judge` measures the folds of those pictures and says where the stack would draw a line, and how strong,
   for a declared disagreement between frames.
-* :func:`share_turnover` is the exact bound when every weight map can be kept: the largest fold that any
-  per-frame errors can make.
+* :func:`share_turnover` is an upper bound when every weight map can be kept: no per-frame errors can make a
+  larger fold, in any direction.
 
 And at the **effect**, on any image or filter layer: :func:`limb_folds` unrolls the surroundings of the Moon and
 measures the fold along the radius all around, arc by arc, so that a line parallel to the limb is found wherever
@@ -328,13 +328,15 @@ def judge(probes: dict, valid, mismatch: float = DEFAULT_MISMATCH, *, steps=STEP
 
 
 def share_turnover(weights, steps=STEPS) -> dict:
-    """The exact bound, when every weight map can be kept: ``{step: map}``.
+    """An upper bound, when every weight map can be kept: ``{step: map}``.
 
     ``weights``: the weight maps of all the frames (a sequence that can be read twice, such as a list). The share of
-    a frame is its weight over the sum. The map is half the sum over the frames of the absolute second difference
-    of each share, along the rows or the columns, whichever is larger. Times the mismatch, it is the largest fold
-    that per-frame brightness errors within plus or minus half the mismatch can make there, whatever their pattern;
-    the probes of :class:`Provenance` can only read less. Zero where a sample has no weight."""
+    a frame is its weight over the sum. The map is half the sum over the frames of the fold of each share, measured
+    as :func:`fold_maps` measures it (the largest curvature in any direction, the diagonals too). Times the
+    mismatch, no per-frame brightness errors within plus or minus half the mismatch can make a larger fold there,
+    whatever their pattern: the probes of :class:`Provenance` can only read less. It is reached where all the
+    shares bend across the same curve, which is what a seam is; where they bend in different directions the largest
+    possible fold is smaller than this. Zero where one of the nine samples has no weight."""
     total = None
     for w in weights:
         w = np.where(np.isfinite(w) & (np.asarray(w) > 0), w, 0).astype(np.float64)
@@ -343,22 +345,13 @@ def share_turnover(weights, steps=STEPS) -> dict:
         raise ValueError("no weights")
     ok = total > 0
     inv = np.where(ok, 1 / np.maximum(total, 1e-300), 0)
-    out = {}
-    for h in steps:
-        h = int(h)
-        rows = np.zeros(total.shape)
-        cols = np.zeros(total.shape)
-        for w in weights:
-            p = np.where(np.isfinite(w) & (np.asarray(w) > 0), w, 0) * inv
-            if total.shape[1] > 2 * h:
-                rows[:, h:-h] += np.abs(p[:, :-2 * h] - 2 * p[:, h:-h] + p[:, 2 * h:])
-            if total.shape[0] > 2 * h:
-                cols[h:-h] += np.abs(p[:-2 * h] - 2 * p[h:-h] + p[2 * h:])
-        good = np.zeros(total.shape, bool)
-        if min(total.shape) > 2 * h:
-            good[h:-h, h:-h] = ok[h:-h, h:-h] & ok[h:-h, :-2 * h] & ok[h:-h, 2 * h:] & ok[:-2 * h, h:-h] & ok[2 * h:, h:-h]
-        out[h] = np.where(good, np.maximum(rows, cols) / 2, 0).astype(np.float32)
-    return out
+    steps = [int(h) for h in steps]
+    out = {h: np.zeros(total.shape, np.float64) for h in steps}
+    for w in weights:
+        p = np.where(np.isfinite(w) & (np.asarray(w) > 0), w, 0) * inv
+        for h, f in fold_maps(p, ok, steps).items():
+            out[h] += f
+    return {h: (v / 2).astype(np.float32) for h, v in out.items()}
 
 
 def seams_png(path, fold, fail_at: float = FOLD_FAIL):
@@ -390,8 +383,9 @@ def limb_folds(image, moon, *, against=None, valid=None, protect=None, relative:
     * ``against`` given — the same image made by another recipe or in the previous version, on the same canvas:
       **the change is judged**. What both versions share cancels exactly, and what is left is what the recipe did.
       A line is *introduced* where the fold changed by more than the threshold and the new image has the larger
-      fold; it is *removed* where the old one had it. Verdict FAIL / WARN / PASS on the introduced lines (``worst``);
-      the removed ones are listed in ``removed`` (that is how a cure is shown).
+      fold, or a fold of the opposite sign that is itself above the threshold (``sign_flip``: a bright line turned
+      dark is a new line); it is *removed* where the old one had it. Verdict FAIL / WARN / PASS on the introduced
+      lines (``worst``); the removed ones are listed in ``removed`` (that is how a cure is shown).
     * the image alone: the lines found are **candidates** (verdict ``CANDIDATES``, ``passed`` is ``None``). Each may
       be real structure or a seam. It is a seam if the stack's own verdict (:func:`judge`) shows a line there, or if
       it moves or vanishes when the recipe changes.
@@ -414,9 +408,10 @@ def limb_folds(image, moon, *, against=None, valid=None, protect=None, relative:
     ``from_px`` out (closer in, the edge of the disc itself reads high everywhere). Nothing is read within about
     3 px of missing data, plus the step: where the data starts 2 px outside the limb, the first reading is at 6 px.
     ``worst`` says where: angles, distance, step and value. NOT JUDGED (``passed`` is ``None``) when no threshold
-    can be set or no sample could be measured: a control that measured nothing has not passed. ``judged_fraction``
-    says how much of the surroundings had data; ``maps`` has the judged fold for every step (distance x angle; the
-    change when there is ``against``), ``distance_px`` and ``angle_deg`` its axes."""
+    can be set, no sample could be measured, or the reference arc has no data at a distance where the rest of the
+    surroundings has (a line there would have no threshold): a control that measured nothing has not passed.
+    ``judged_fraction`` says how much of the surroundings had data and a threshold; ``maps`` has the judged fold for
+    every step (distance x angle; the change when there is ``against``), ``distance_px`` and ``angle_deg`` its axes."""
     def luminance(img):
         a = np.asarray(img, np.float32)
         if a.ndim == 3:
@@ -494,7 +489,10 @@ def limb_folds(image, moon, *, against=None, valid=None, protect=None, relative:
         fa = FOLD_FAIL if fail_at is None else float(fail_at)
         wa = (FOLD_WARN if old is not None else IMAGE_WARN) if warn_at is None else float(warn_at)
         thresholds[1] = (np.full(len(dist), wa), np.full(len(dist), fa))
-    counted = {h: int(np.isfinite(maps[h][judged]).sum()) for h in thresholds}
+    # A sample is judged only where there is a threshold for its distance: the reference arc may have no data there.
+    measured = {h: np.isfinite(maps[h]) & judged[:, None] for h in thresholds}
+    counted = {h: int((measured[h] & np.isfinite(thresholds[h][0])[:, None]).sum()) for h in thresholds}
+    orphan = {h: dist[(measured[h] & ~np.isfinite(thresholds[h][0])[:, None]).any(axis=1)] for h in thresholds}
     cells = int(judged.sum()) * int(keep.sum())
     base = dict(gate="limb_folds", judged="the change against another version" if old is not None else "the image alone",
                 relative=relative, thresholds=how, arc_deg=arc_deg, steps_px=steps,
@@ -511,10 +509,16 @@ def limb_folds(image, moon, *, against=None, valid=None, protect=None, relative:
 
     if not thresholds:
         return not_judged("no threshold: give a reference_arc accepted by eye, or fail_at and warn_at across 1 px")
-    if base["samples_judged"] == 0:
+    if not any(m.any() for m in measured.values()):
         return not_judged("no sample to judge beside the Moon")
     if reference_arc is not None and not any(np.isfinite(thr[0][judged]).any() for thr in thresholds.values()):
         return not_judged("the reference arc has no data")
+    for h in sorted(orphan):
+        if len(orphan[h]):
+            return not_judged(f"the reference arc has no data from {orphan[h].min():g} to {orphan[h].max():g} px outside the limb "
+                              f"(fold across {h} px), where the rest of the surroundings has: a line there would have no "
+                              "threshold. Choose an arc with data at every distance, or leave those distances out "
+                              "(from_px, reach_px) and say so")
     found = []
     for h, (warn_thr, fail_thr) in thresholds.items():
         f = maps[h]
@@ -540,7 +544,12 @@ def limb_folds(image, moon, *, against=None, valid=None, protect=None, relative:
                         # Along the arc, which version has the fold: the line is the new one's or the old one's.
                         fn = float(np.nanmean(np.abs(new[h][i, idx])))
                         fo = float(np.nanmean(np.abs(old[h][i, idx])))
-                        r.update(fold_new=round(fn, 6), fold_old=round(fo, 6), introduced=bool(fn > fo))
+                        # A bright line turned into a dark one (or the reverse) is not a line removed: the new
+                        # version has a line of its own there, whenever its fold alone is above the threshold.
+                        sn, so = float(np.nanmean(new[h][i, idx])), float(np.nanmean(old[h][i, idx]))
+                        flip = bool(sn * so < 0 and abs(sn) > float(thr[i]))
+                        r.update(fold_new=round(fn, 6), fold_old=round(fo, 6), introduced=bool(fn > fo or flip),
+                                 sign_flip=flip)
                     found.append(r)
 
     def one_per_place(rows):

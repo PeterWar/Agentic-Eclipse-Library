@@ -28,8 +28,8 @@ of the day changed which frames made the pixel; what removed it was a recipe wit
   three of the places marked by eye and nowhere else; a finishing layer made on the older stack, judged on against
   off, shows lines at the two places marked by eye in the version that still had it, one of them only with arcs
   of 2°.
-- `ael.seams.share_turnover`: the exact bound of the fold for any per-frame errors, when every weight map can be
-  kept.
+- `ael.seams.share_turnover`: an upper bound of the fold for any per-frame errors, in any direction, when every
+  weight map can be kept.
 - **Found with it:** the default `"handover": "exposure"` makes a line along the isophote where an exposure nears
   saturation (WARN, 0.24 % for frames 2 % apart, on a synthetic ladder of five exposures; injected into the 2026
   stack, twice what the strongest filter shows on the side nobody marked). `"gradual"` removes it (0.08 %). The
@@ -39,13 +39,19 @@ of the day changed which frames made the pixel; what removed it was a recipe wit
   that vary inside a frame, nor anything done after the stack (a fusion of two telescopes, a mask, a layer made on
   an older stack). The thresholds come from one image. The two connectors do not show the verdict yet: it is in
   the receipt of their stack.
-- Rule 13 of `AGENTS.md`, a step in `skills/eclipse-first-steps/` and a section of `docs/FIELD_LESSONS.md`. Nine
+- Rule 13 of `AGENTS.md`, a step in `skills/eclipse-first-steps/` and a section of `docs/FIELD_LESSONS.md`. Ten
   tests with known truth (`ael/_tests/test_seams.py`).
 - The guide was read by a smaller model with nothing but the library, one run for each of two cases (a stack from
   zero with the default handover; a picture with a layer kept from the older stack): it did what the guide asks
   in both. What it found unclear is now stated: where the reference arc comes from, that `--levels` has no fixed
   levels, what `worst` and `removed` list, that the two comparisons answer different questions, the exit code of
   `ael stack` and the axes of `limb_folds.png`. `ael seams` prints the judged fraction with one decimal.
+- A second reader with the code got three defects through, and they are closed. A bright line turned into a dark
+  one of the same strength was listed as removed: it is now a line introduced (`sign_flip`). A line at a distance
+  where the reference arc had no data had no threshold, and its samples were still counted as judged: that is now
+  NOT JUDGED, and only samples that have a threshold are counted. And `share_turnover`, which the text called
+  exact, read zero where the shares bend only along the diagonals: it is now an upper bound in every direction.
+  One test for the three. The length of a line is the diagonal of the box that holds it: the guide says so.
 
 **The base instant: the stack asks which Moon the picture shows, and says what that choice leaves without data.**
 During totality the Moon crosses the Sun (28.5 px in 105 s on a 2026 train), so a picture shows the Moon of one
