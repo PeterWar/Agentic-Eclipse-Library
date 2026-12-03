@@ -429,6 +429,67 @@ def test_each_level_of_entry_is_split_among_the_frames_that_reached_it():
     assert entry_shares(np.zeros((2, 1)), np.ones((2, 1))).sum() == 0
 
 
+def test_a_frame_that_ends_a_few_pixels_behind_a_burst_comes_in_by_its_own_ramp():
+    """The border of a picture made of frames that drifted: the bursts reach farthest out, a long exposure ends a few
+    pixels behind them. By the ratio of its ramp to theirs it took a good part of the pixel in its first pixels."""
+    from ael.stack import edge_depths, edge_levels, entry_levels, entry_shares, smoothstep
+    fade = 12.0
+    x = np.arange(0, 60, 1.0)                                  # one row of the canvas, across its left border
+    row = np.full_like(x, 1000.0)
+    sensor = (2000, 4000)                                      # only its left edge is near
+    for lag in (2.0, 3.0, 4.0):
+        starts = [0.0, 0.3, 0.6, lag]                          # where each frame's sensor starts on the canvas
+        exposure = np.array([1., 1., 1., 400.])[:, None]       # three short ones, and one 400 times longer
+        depths = [edge_depths(x - s, row, sensor) for s in starts]
+        held = np.array([d.min(0) >= 0 for d in depths])
+        farthest = np.max(depths, axis=0)
+        weight = exposure * held
+        limb = np.ones_like(weight)                            # far from the Moon
+
+        def long_one(level):
+            share = entry_shares(weight, level)
+            return (share / np.maximum(share.sum(0), 1e-30))[3]
+
+        def fold(part):                                        # as the check: nothing within 3 px of missing data
+            judged = np.convolve((~held.any(0)).astype(float), np.ones(7), 'same') == 0
+            return float((np.abs(part[2:] - 2 * part[1:-1] + part[:-2]) * judged[1:-1]).max())
+
+        new = long_one(entry_levels(limb, np.array([edge_levels(d, farthest, fade) for d in depths]), weight, exposure))
+        ramps = np.array([np.prod(smoothstep(d, 0, fade), axis=0) * h for d, h in zip(depths, held)])
+        old = long_one(np.where(ramps.max(0) > 0, ramps / np.maximum(ramps.max(0), 1e-30), 0))
+        assert fold(new) < .045, (lag, fold(new))              # for frames 2 % apart: under 0.1 % of the light
+        assert fold(old) > .06 and fold(old) > 1.9 * fold(new), (lag, fold(old), fold(new))   # 12, 9 and 7 % per px²
+        assert abs(new[-1] - 400 / 403) < 1e-9                 # once every frame is in: the usual weights
+        assert (np.diff(new[held[3]]) >= -1e-12).all()         # and it only comes in, it never steps back
+    # Frames that end together are not held back: all have level 1 from their first pixel.
+    depths = [edge_depths(x - 2.0, row, sensor)] * 3
+    held = depths[0].min(0) >= 0
+    level = np.array([edge_levels(d, depths[0], fade) for d in depths])
+    assert np.allclose(level[:, held], 1)
+
+
+def test_the_moon_has_one_size_and_the_stack_says_so_when_the_frames_do_not_agree():
+    from ael.stack import coverage_from_config, moon_radius_report
+    assert moon_radius_report([453.0, 453.4, 452.8])['warning'] is None
+    told = moon_radius_report([452.8, 453.2, 443.1])
+    assert not told['one_radius'] and told['spread_px'] == 10.1 and 'one size' in told['warning']
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        frames, geometry = _ladder(root)
+        ok, receipt, said = _stack(root, 'one', frames, geometry, base_instant='first', handover='gradual')
+        assert receipt['gates']['one_moon_radius'] and not any(line.startswith('moon: ') for line in said)
+        # The longest exposures are given a smaller Moon, as a fit of their overexposed limb would.
+        longest = max(f['exposure_s'] for f in frames)
+        small = [dict(f, moon_radius_px=f['moon_radius_px'] - (4 if f['exposure_s'] == longest else 0)) for f in frames]
+        bad, receipt, said = _stack(root, 'two', small, geometry, base_instant='first', handover='gradual')
+        assert not receipt['gates']['one_moon_radius'] and receipt['parameters']['moon_radius']['spread_px'] == 4
+        assert any(line.startswith('moon: WARN') and 'moon_radius_px' in line for line in said)
+        assert bad['seams']['what_to_do'][0].startswith('First of all: the frames give the Moon radii')
+        assert bad['seams']['verdict'] != 'PASS'
+        config = root / 'two.json'
+        assert coverage_from_config(config)['advice'].startswith('FIRST: the frames give the Moon radii')
+
+
 def _bursts(root, *, shape=(260, 300), radius=70.0, shift=14.0, mismatch=.06):
     """A totality as cameras take it: a burst of short exposures at each contact and a ladder up to 64 times longer in
     between. The Moon moves, the mount drifts (the border of the sensor ends elsewhere in every frame, and not along one
@@ -507,8 +568,27 @@ def test_a_long_exposure_that_comes_in_among_short_ones_needs_its_share_and_not_
         assert not any(r['level'] == 'FAIL' for r in near)
         assert max(r['fold'] for r in near if r['kind'] == 'fold') < folds[12] / 5
         assert on_image < by_weight[12][3] / 4 and by_weight[12][3] > .008
-        assert all(r['length_px'] < 30 for r in s['seams']['worst'] if r.get('outside_limb_px', 0) >= 60)
+        assert s['seams']['verdict'] != 'FAIL' and not any(r.get('outside_limb_px', 0) >= 60 for r in s['seams']['worst'])
         assert abs(flux) < .03                                   # the light is the scene's, within what the frames disagree
+        # At the edges of the sensors all the frames end together: the ring where some frame has no data is left empty.
+        assert s['entry']['edges'] == 'common' and s['entry']['pixels_left_without_data_at_the_border'] > 500
+        kept = np.load(run['files']['valid'])
+        assert not kept[border < 2].any() and kept[(border > 4) & (border < 20)].all()
+        assert any('where not every frame has data' in line for line in said)
+        # With every frame coming in from its own edges the ring has data, and the corners keep short lines.
+        own, _, _ = _stack(root, 'own', frames, geometry, entry='share', edges='own', **recipe)
+        o = json.loads(Path(own['receipt']).read_text())['parameters']
+        assert o['entry']['edges'] == 'own' and np.load(own['files']['valid'])[border < 2].any()
+        assert any(r.get('outside_limb_px', 0) >= 60 for r in o['seams']['worst'])
+        # A frame that points elsewhere is not a drift: the common field would be most of the picture lost.
+        away = [dict(f) for f in frames]
+        away[5] = dict(away[5], reference_to_input=[[1, 0, away[5]['reference_to_input'][0][2] - 60], [0, 1, 0]])
+        try:
+            _stack(root, 'away', away, geometry, entry='share', **recipe)
+        except ValueError as error:
+            assert 'points' in str(error) and '"own"' in str(error) and not (root / 'out_away').exists()
+        else:
+            raise AssertionError('a frame that points elsewhere was accepted')
         assert any(line.startswith('seams, corona only: ') for line in said)
         assert s['seams']['corona']['map'] == 'made from this stack' and 'no_seam_in_the_corona' in json.loads(
             Path(run['receipt']).read_text())['gates']

@@ -57,6 +57,8 @@ def entry_shares(weight, level):
     return out
 
 
+MOON_RADIUS_SPREAD_PX = 1.0   # frames whose Moon radii differ by more than this are told: the Moon has one size
+ENTRY_TIE_PX = 0.75        # entry "share": a frame this close behind the one farthest in counts as coming in with it
 ENTRY_MEMORY_GIB = 6.0     # what "entry: share" may keep of the pixels where some frame is coming in
 MISMATCH_CELL_PX = 16      # the frames are compared with the stack in cells this wide
 MISMATCH_MIN_DN = 100.0    # a cell of a frame counts from this mean signal, in DN above black
@@ -151,13 +153,63 @@ def entry_ramp(limb_distance, xx, yy, native_shape, guard, fade):
 
     The product of one ramp ``fade`` px long per border of the frame's own: its limb plus the guard, and the four
     edges of its sensor (``xx``, ``yy``: the pixel in the frame's native coordinates). A product and not the nearest
-    border: where two borders meet, at a corner, it has no crease. The first pixel of the sensor keeps a little
-    weight, so the picture loses no row or column."""
+    border: where two borders meet, at a corner, it has no crease. At an edge of the sensor the ramp starts half a
+    pixel outside the centre of the last pixel, which is where the frame's support reaches one half: it starts from
+    zero, without a step, and the picture loses no row or column."""
     hn, wn = native_shape
     r = smoothstep(limb_distance, guard, guard+fade)
     for inside in (xx, wn-1-xx, yy, hn-1-yy):
-        r = r*smoothstep(inside+1, 0, fade)
+        r = r*smoothstep(inside+.5, 0, fade)
     return r
+
+
+def edge_depths(xx, yy, native_shape):
+    """How many pixels inside each edge of its sensor a frame is: ``(4, ...)``, left, right, top and bottom, counted
+    from half a pixel outside the centre of the last pixel (where the support of the frame reaches one half)."""
+    hn, wn = native_shape
+    return np.stack([xx+.5, wn-.5-xx, yy+.5, hn-.5-yy])
+
+
+def edge_levels(depths, farthest, fade, tie=None):
+    """How far in a frame is from the edges of its sensor, for :func:`entry_levels` (``stack.entry: "share"``).
+
+    ``depths``: this frame's :func:`edge_depths`. ``farthest``: at each pixel and for each of the four edges, the
+    largest depth among all the frames (whether or not their sensor holds the pixel: a frame that ends on another
+    side, at a corner, still leads on this one, so nothing changes hands there; the frames that are left share the
+    corner by the ratio of their levels). For each edge the level is the frame's own ramp,
+    ``fade`` px long from its own edge, whatever the other frames do; the frame that reaches farthest out on that side
+    has level 1, and so does, in part, a frame within ``tie`` px of it (``ENTRY_TIE_PX``). The result is the product of
+    the four.
+
+    Why not the ratio of a frame's ramp to the ramp of the frame that reaches farthest: near the border of the picture
+    both ramps are small and their ratio grows within the lag between the two frames, not within the ramp. Frames that
+    drifted end a few pixels apart; where a burst of short exposures reaches farthest and a long one ends two pixels
+    behind, the long one took a quarter of the pixel in its first pixel and the stack kept a fold all along the
+    border. With frames that only differ by a translation the order of the frames on each side is the same along the
+    whole edge, so nothing changes hands along it."""
+    tie = ENTRY_TIE_PX if tie is None else float(tie)
+    level = 1.0
+    for own, far in zip(depths, farthest):
+        ramp = smoothstep(own, 0, fade)
+        with np.errstate(invalid='ignore'):
+            behind = np.where(np.isfinite(far), far-own, 0)
+        level = level*(ramp+(1-ramp)*(1-smoothstep(behind, 0, tie)))
+    return level
+
+
+def entry_levels(ramp, edge, weight, exposure):
+    """The level of entry of each frame at each pixel, for :func:`entry_shares` (``stack.entry: "share"``).
+
+    ``ramp``: the frame's ramp from its own limb plus the guard; ``edge``: its :func:`edge_levels`; ``weight``: what
+    it would weigh; all ``(frames, pixels)``. ``exposure``: ``(frames, 1)``. The level is the product of the two,
+    divided by the highest among the frames that still have weight. Beside the limb that is the frame farthest in:
+    the frames follow the Moon, each comes in a little after the one before, and its level is its ramp as a fraction
+    of the ramp of the frame farthest in. While that frame burns out it gives the place up little by little (its
+    level counts for as much of its weight as it still has): no frame holds a pixel with no weight."""
+    has = weight > 0
+    level = np.where(has, ramp*edge, 0)
+    top = (level*np.minimum(weight/exposure, 1)).max(0)
+    return np.where(has & (top > 0), np.minimum(level/np.maximum(top, 1e-300), 1), 0)
 
 
 def full_resolution_affine(matrix):
@@ -370,6 +422,26 @@ def _track(frames, centres):
     a, b, length = centres[i], centres[j], float(gaps[i, j])
     place = (centres - a) @ (b - a) / length ** 2 if length > 0 else np.zeros(len(centres))
     return a, b, length, place
+
+
+def moon_radius_report(radii):
+    """Whether the frames give the Moon one size (the radii of :func:`moon_track`, in reference pixels).
+
+    During a totality the Moon's disc keeps its size to a few parts in a hundred thousand. A frame that is given a
+    smaller radius than the others (a long exposure, where the inner corona spills over the limb and the dark disc
+    looks smaller) is taken to show corona where it shows its own Moon, and with its long exposure it takes those
+    pixels over. ``warning`` is ``None`` when the radii agree within ``MOON_RADIUS_SPREAD_PX``."""
+    r = np.asarray(radii, np.float64)
+    lowest, highest = float(r.min()), float(r.max())
+    one = bool(highest-lowest <= MOON_RADIUS_SPREAD_PX)
+    warning = None if one else (
+        f'the frames give the Moon radii from {lowest:.2f} to {highest:.2f} px. The Moon has one size during a totality: '
+        'a smaller disc on a long exposure is the inner corona spilling over the limb, and that frame then puts its own '
+        'Moon over the corona of the others. Give every frame the same moon_radius_px (the one measured on the shortest '
+        "exposures, where nothing burns), keep each frame's own moon_xy, and stack again before you read the seams "
+        'verdicts.')
+    return dict(lowest_px=round(lowest, 3), highest_px=round(highest, 3), spread_px=round(highest-lowest, 3),
+                limit_px=MOON_RADIUS_SPREAD_PX, one_radius=one, warning=warning)
 
 
 def resolve_base(setting, frames, centres, radii):
@@ -732,6 +804,9 @@ def coverage_from_config(config_path):
     report['limb_margin'] = margin
     if margin['warning']:
         report['advice'] += ' The limb margin: ' + margin['warning']
+    report['moon_radius'] = moon_radius_report(radii)
+    if report['moon_radius']['warning']:
+        report['advice'] = 'FIRST: ' + report['moon_radius']['warning'] + ' ' + report['advice']
     return report
 
 
@@ -771,7 +846,7 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
     if not np.isfinite(geo.sun_radius_px) or geo.sun_radius_px <= 0 or not np.isfinite(geo.sun_xy).all():
         raise ValueError('solar geometry must be finite with a positive radius')
     settings = cfg.get('stack', {})
-    keys(settings, 'canvas taper_start handover entry match_frames inner_limit_core band_sigma_px clouds hot_pixels defects moon_guard_px limb_fade_px '
+    keys(settings, 'canvas taper_start handover entry edges match_frames inner_limit_core band_sigma_px clouds hot_pixels defects moon_guard_px limb_fade_px '
                    'gain_e_per_dn read_noise_dn base_instant empty_pixels fill_min_distance_px limb_loss '
                    'seams frame_mismatch', 'stack')
     for f in frames:
@@ -805,6 +880,14 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
     entry = settings.get('entry', 'weight')
     if entry not in ('weight', 'share'):
         raise ValueError('entry must be weight or share')
+    # entry "share", at the edges of the sensors. "common": the stack has data only where the sensor of every frame has
+    # it, so all the frames end together and none comes in alone; a ring as wide as the frames drifted is left without
+    # data. "own": every frame comes in from its own edges (edge_levels) and the picture keeps that ring; where the
+    # frames that reach farthest on two sides are not the same (a corner, when the drift was oblique) the border of
+    # the data is a staircase of frame corners, and a short line stays there.
+    edges = settings.get('edges', 'common')
+    if edges not in ('common', 'own'):
+        raise ValueError('edges must be common or own')
     band_sigma = float(settings.get('band_sigma_px', 0))
     if not np.isfinite(band_sigma) or band_sigma < 0:
         raise ValueError('band_sigma_px must be finite and >=0')
@@ -843,6 +926,7 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
     if not np.isfinite(fill_from) or not 0 <= fill_from <= guard:
         raise ValueError('fill_min_distance_px must lie between 0 and moon_guard_px')
     centres, radii = moon_track(frames, matrices)
+    moon_radius = moon_radius_report(radii)
     if 'base_instant' not in settings:
         raise ValueError(_ask_base(frames, centres, radii, guard))
     moon = resolve_base(settings['base_instant'], frames, centres, radii)
@@ -962,18 +1046,53 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
         trace = seams.Provenance((h, w), len(frames), order=times if timed else None,
                                  exposure=[float(f['exposure_s']) for f in frames])
     # entry "share": the pixels where some frame is coming in (from the geometry alone), kept for every frame.
-    coming = None
+    coming = common = None
+    border_report = {}
     if entry == 'share' and len(frames) > 1:
         mask = np.zeros((h, w), bool)
+        if edges == 'common':
+            common, anywhere = np.ones((h, w), bool), np.zeros((h, w), bool)
         for f, matrix, shp in zip(frames, matrices, shapes):
             xx = matrix[0,0]*x+matrix[0,1]*y+matrix[0,2]
             yy = matrix[1,0]*x+matrix[1,1]*y+matrix[1,2]
-            ramp = entry_ramp(np.hypot(xx-f['moon_xy'][0], yy-f['moon_xy'][1])-float(f['moon_radius_px']), xx, yy, shp,
-                              guard, fade)
+            limb = np.hypot(xx-f['moon_xy'][0], yy-f['moon_xy'][1])-float(f['moon_radius_px'])
+            if edges == 'common':
+                inside = (xx >= -.5) & (xx <= shp[1]-.5) & (yy >= -.5) & (yy <= shp[0]-.5)
+                common &= inside; anywhere |= inside
+                ramp = smoothstep(limb, guard, guard+fade)
+            else:
+                ramp = entry_ramp(limb, xx, yy, shp, guard, fade)
             mask |= (ramp > 0) & (ramp < 1)
+        del xx, yy, ramp, limb
+        farthest = None
+        if edges == 'common':
+            mask &= common
+            held, covered = int(common.sum()), int(anywhere.sum())
+            if held < .9*covered:
+                if not _probe:
+                    out.rmdir()
+                raise ValueError(f'entry "share" keeps only where the sensor of every frame has data (stack.edges "common"), '
+                                 f'and that is {100*held/max(covered, 1):.0f} % of what the frames cover: some frame points '
+                                 'elsewhere. Take it out, or set stack.edges to "own": every frame then comes in from its own '
+                                 'edges, and the corners of the picture can keep a short line')
+            border_report = dict(edges='common', pixels_left_without_data_at_the_border=covered-held)
+            progress(f'entry by share: {covered-held} pixels at the border of the picture, where not every frame has data, '
+                     'are left without data (stack.edges "common")')
+            del anywhere, inside
         where = np.flatnonzero(mask)
-        del mask, xx, yy, ramp
-        need = where.size*len(frames)*20/2**30
+        del mask
+        if edges == 'own':
+            # On each side, how far out the frame that reaches farthest is: among all the frames, whether or not their
+            # sensor holds the pixel, so that nothing changes hands where a frame ends on another side (at a corner).
+            xa, ya = x.reshape(-1)[where], y.reshape(-1)[where]
+            farthest = np.full((4, where.size), -np.inf, np.float32)
+            for matrix, shp in zip(matrices, shapes):
+                deep = edge_depths(matrix[0,0]*xa+matrix[0,1]*ya+matrix[0,2], matrix[1,0]*xa+matrix[1,1]*ya+matrix[1,2],
+                                   shp)
+                np.maximum(farthest, deep, out=farthest)
+            del xa, ya, deep
+            border_report = dict(edges='own')
+        need = where.size*len(frames)*24/2**30
         if need > ENTRY_MEMORY_GIB:
             if not _probe:
                 out.rmdir()
@@ -983,6 +1102,7 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
         progress(f'entry by share: {where.size} pixels where some frame is coming in ({need:.2f} GiB kept)')
         coming = dict(where=where, weight=np.zeros((len(frames), where.size), np.float32),
                       ramp=np.zeros((len(frames), where.size), np.float32),
+                      edge=np.zeros((len(frames), where.size), np.float32), farthest=farthest,
                       rgb=np.zeros((len(frames), where.size, 3), np.float32))
     # How much the frames disagree, measured on them: each one in coarse cells, to compare with the stack at the end.
     coarse = None
@@ -1022,8 +1142,13 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
             burnt = (taper <= 0) & (footprint >= .5)
             if burnt.any():
                 taper = taper*smoothstep(cv2.distanceTransform((~burnt).astype(np.uint8), cv2.DIST_L2, 5), 0, fade)
-            ramp = entry_ramp(d, xx, yy, value.shape[:2], guard, fade)
-            wt = np.where((support >= .5) & (ramp > 0), support*taper, 0).astype(np.float32)
+            ramp = smoothstep(d, guard, guard+fade)          # from the limb alone: the edges are dealt with apart
+            if common is not None:
+                wt = np.where((support >= .5) & (ramp > 0) & common, support*taper, 0).astype(np.float32)
+            else:
+                own = entry_ramp(d, xx, yy, value.shape[:2], guard, fade)
+                wt = np.where((support >= .5) & (own > 0), support*taper, 0).astype(np.float32)
+                del own
             del burnt
         else:
             ramp = smoothstep(d, guard, guard+fade)
@@ -1051,6 +1176,8 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
             kept = fine_weight.reshape(-1)[at]
             coming['weight'][index] = kept
             coming['ramp'][index] = np.where(kept > 0, ramp.reshape(-1)[at], 0)
+            coming['edge'][index] = 1 if coming['farthest'] is None else edge_levels(
+                edge_depths(xx.reshape(-1)[at], yy.reshape(-1)[at], value.shape[:2]), coming['farthest'], fade)
             coming['rgb'][index] = np.nan_to_num(rgb.reshape(-1, 3)[at])
             fine_weight.reshape(-1)[at] = 0          # decided below, once every frame is known
             del kept
@@ -1059,7 +1186,7 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
         numerator += fine_weight[...,None]*rgb
         denominator += fine_weight
         frame_reports.append(dict(observed_pixels=int((support>=.5).sum()), weighted_pixels=weighted_pixels))
-    entry_report = dict(method=entry)
+    entry_report = dict(method=entry, **border_report)
     if coming is not None:
         at = coming['where']
         exposure = np.array([float(f['exposure_s']) for f in frames], np.float64)[:, None]
@@ -1067,11 +1194,8 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
         for lo in range(0, at.size, 250000):
             part = slice(lo, lo+250000)
             wgt = coming['weight'][:, part].astype(np.float64)
-            ramp = np.where(wgt > 0, coming['ramp'][:, part].astype(np.float64), 0)
-            # Level 1 is the frame that is farthest in. While that frame burns out it gives the place up little by
-            # little (its ramp counts for as much of its weight as it still has): no frame holds a pixel with no weight.
-            lead = (ramp*np.minimum(wgt/exposure, 1)).max(0)
-            level = np.where(lead > 0, np.minimum(ramp/np.maximum(lead, 1e-300), 1), 0)
+            level = entry_levels(coming['ramp'][:, part].astype(np.float64), coming['edge'][:, part].astype(np.float64),
+                                 wgt, exposure)
             share = entry_shares(wgt, level)
             decided = (share*wgt.sum(0)).astype(np.float32)
             held += int(((level < 1) & (wgt > 0)).any(0).sum())
@@ -1081,9 +1205,9 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
             denominator.reshape(-1)[pixels] += decided.sum(0, dtype=np.float64)
             if trace is not None:
                 trace.add_at(pixels, decided)
-            del wgt, ramp, lead, level, share, decided
+            del wgt, level, share, decided
         entry_report.update(pixels_where_a_frame_comes_in=int(at.size), pixels_where_a_frame_was_held_back=held,
-                            ramp_px=fade, kept_gib=round(at.size*len(frames)*20/2**30, 2))
+                            ramp_px=fade, kept_gib=round(at.size*len(frames)*24/2**30, 2))
         del coming
     valid = (support_sum >= .5) & (denominator > 0)
     result = numerator/np.maximum(denominator[...,None],1e-30)
@@ -1220,6 +1344,13 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
             seam_report['verdict'] = 'WARN'
         if seam_report.get('corona', {}).get('verdict') == 'PASS':
             seam_report['corona']['verdict'] = 'WARN'
+    gates['one_moon_radius'] = moon_radius['one_radius']
+    if not moon_radius['one_radius']:
+        # A wrong radius is an error inside a frame, which the weights do not show: no verdict of this stack is a pass.
+        if seam_report['verdict'] == 'PASS':
+            seam_report['verdict'] = 'WARN'
+        if seam_report.get('corona', {}).get('verdict') == 'PASS':
+            seam_report['corona']['verdict'] = 'WARN'
     if seam_report.get('corona', {}).get('passed') is not None:
         gates['no_seam_in_the_corona'] = bool(seam_report['corona']['passed'])
     if seam_report['passed'] is not None:
@@ -1240,6 +1371,9 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
                    if _fields is not None else
                    'Set stack.match_frames to true and stack again: every frame is then divided by its smooth ratio to the '
                    'stack of all, and what is left is measured again.')))
+    if moon_radius['warning']:
+        seam_report['what_to_do'].insert(0, 'First of all: ' + moon_radius['warning'])
+        progress('moon: WARN · ' + moon_radius['warning'])
     for line in seam_lines(seam_report):
         progress(line)
     base_report = dict(moon, canvas_xy=list(outgeo.moon_xy), empty_pixels_policy=policy, planned_from_geometry=planned,
@@ -1247,7 +1381,7 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
                        empty_pixels_left=int(empty.sum()))
     receipt = io.write_receipt(out/'receipt.json', product='linear stack', inputs=inputs, outputs=files,
         parameters=dict(recipe=cfg, canvas=canvas, origin_reference_xy=origin, frames=frame_reports,
-                        base_instant=base_report, limb_margin=margin, entry=entry_report,
+                        base_instant=base_report, moon_radius=moon_radius, limb_margin=margin, entry=entry_report,
                         frame_mismatch=mismatch_report, match_frames=match_report, seams=seam_report,
                         hot_pixels_per_plane=[] if hot is None else [int(a.sum()) for a in hot],
                         defects=settings.get('defects'),
