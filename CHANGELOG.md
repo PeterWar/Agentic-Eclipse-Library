@@ -23,8 +23,11 @@ of the day changed which frames made the pixel; what removed it was a recipe wit
   removed. Without `--against` it only lists `CANDIDATES`: on a real image the chromosphere, the prominences and
   the stars read like a seam or far more (130 candidates on the cured 2026 stack). With `--reference-arc` the
   thresholds come from an arc that the user accepts by eye; `--exclude-arc` and `--protect` leave out what is not
-  corona. Exit code 0, 1 (FAIL) or 2 (NOT JUDGED: nothing was measured, which is not a pass). On the 2026 image
-  the old stack judged against the cured one fails at three of the places marked by eye and nowhere else.
+  corona; `--arc-deg` and `--min-arc-deg` set how long a line must be. Exit code 0, 1 (FAIL) or 2 (NOT JUDGED:
+  nothing was measured, which is not a pass). On the 2026 image the old stack judged against the cured one fails at
+  three of the places marked by eye and nowhere else; a finishing layer made on the older stack, judged on against
+  off, shows lines at the two places marked by eye in the version that still had it, one of them only with arcs
+  of 2°.
 - `ael.seams.share_turnover`: the exact bound of the fold for any per-frame errors, when every weight map can be
   kept.
 - **Found with it:** the default `"handover": "exposure"` makes a line along the isophote where an exposure nears

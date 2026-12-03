@@ -156,7 +156,9 @@ ones it removed. Alone it only lists `CANDIDATES`, because real structure beside
 prominence, a star) reads like a seam or far more. On a filter layer or the saved picture (`--levels`), and on any
 real image, give it an arc that you accept by eye (`--reference-arc FROM TO`, degrees clockwise from the top): it
 warns above the largest fold of that arc and fails above twice it. `--exclude-arc` and `--protect` leave out what
-is not corona. It exits with 0 (PASS, WARN or CANDIDATES), 1 (FAIL) or 2 (NOT JUDGED). What it sees, what it does
+is not corona; `--arc-deg 2 --min-arc-deg 1.5` looks for lines shorter than 30 px. A layer that was not computed
+again from the new stack is judged with the picture that has it on as `--input` and the one that has it off as
+`--against`. It exits with 0 (PASS, WARN or CANDIDATES), 1 (FAIL) or 2 (NOT JUDGED). What it sees, what it does
 not, what was measured and what never to do: [`SEAMS.md`](SEAMS.md).
 
 ### The limb margin: `moon_guard_px`

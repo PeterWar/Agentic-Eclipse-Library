@@ -76,8 +76,10 @@ python -m ael seams --input stack/linear.npy --geometry stack/geometry.json --va
 `--reference-arc FROM TO` is an arc that the user accepts by eye; at each distance from the limb the warning is
 above the largest fold of that arc and the failure above twice it. Without it, linear light is judged with the
 fixed levels below, which are stricter than the eye in the first pixels beside the disc. `--exclude-arc` leaves an
-arc out and `--protect map.npy` leaves out what is not corona. Angles are degrees clockwise from the top of the
-image. `ael seams` exits with 0 (PASS, WARN or CANDIDATES), 1 (FAIL) or 2 (NOT JUDGED). Two keys of the stack
+arc out and `--protect map.npy` leaves out what is not corona. The fold is averaged over 6° of limb and a line
+must be 4° long: `--arc-deg 2 --min-arc-deg 1.5` looks for shorter lines and reads more noise, so run both. Angles
+are degrees clockwise from the top of the image. `ael seams` exits with 0 (PASS, WARN or CANDIDATES), 1 (FAIL) or
+2 (NOT JUDGED). Two keys of the stack
 recipe: `"frame_mismatch"` (0.02) and `"seams"` (`true`; `false` turns the check off — it costs one float32 map of
 the canvas per label, about seven for a ladder of five exposures).
 
@@ -113,7 +115,7 @@ well away from the Moon and from saturation) and declare it. Do not lower it to 
 | Verdict | What it means | What to do |
 |---|---|---|
 | **PASS** | With `--against`: the change introduced no line. Alone: nothing above the thresholds | Go on |
-| **WARN** / **FAIL** (only with `--against`) | The change introduced a line: there the new version has a fold that the other one has not | The new recipe, layer or mask made it. Find which by changing one thing at a time, cure it there, and run again |
+| **WARN** / **FAIL** (only with `--against`) | The change introduced a line: there the new version has a fold that the other one has not. WARN is above everything the accepted arc shows, FAIL above twice it | The new recipe, layer or mask made it. Find which by changing one thing at a time, cure it there, and run again. **A WARN is not a pass**: on the 2026 image the lines marked by eye in one version were all at that level. Show the place to the user |
 | **CANDIDATES** (alone) | Lines along the limb that may be real structure or seams | It is not a verdict. Look at each place in the picture. A candidate is a seam only if the `seams:` verdict of the stack shows a line there, or if it moves or vanishes when the recipe changes. **Never cure a candidate that is real structure** |
 | **NOT JUDGED** | No threshold, no sample, or the reference arc has no data | This is not a pass |
 
@@ -140,8 +142,11 @@ well away from the Moon and from saturation) and declare it. Do not lower it to 
 8. **A control that measured nothing has not passed.** Read `samples_judged` and `judged_fraction`; plant a known
    line and see the control find it.
 9. **A layer made on an older stack carries the old seams**, and adds one along the edge of its mask. After any
-   change to the stack, regenerate every layer that was computed from it, or measure the picture with that layer
-   on and off.
+   change to the stack, list every visible layer that was not computed again from the new stack. Regenerate each,
+   or judge the picture with that layer on against the picture with it off (`ael seams --input with.npy --against
+   without.npy --levels`). Judging the new version against the previous one does not see those lines: both
+   versions have them. A layer that can be neither computed again nor switched off, such as an opaque base made by
+   hand, is not verified by any of this: say so in the first line of your report.
 
 ## What was measured
 
@@ -178,6 +183,12 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
   the other way round the accepted picture introduces no line and removes fifteen. The same image against itself
   gives nothing, and a step planted along 30° of limb is found where it was planted. The cured stack alone gives
   130 candidates, the strongest a fold of 52 % at the chromosphere.
+- **A layer made on the older stack, on against off.** With the finishing layer of the older stack on, the picture
+  has lines that it has not with the layer off, at the two places marked by eye in that version and all at the WARN
+  level: one of 38 px with the default arc, and three with arcs of 2°. Two of those three, at 5 and 6.5 px from the
+  limb, are above the threshold along 11 and 12 px and do not show with the default arc. With that layer cut back
+  there, none, with either arc. Judged against the previous version, the same picture shows none of them: both
+  versions had the layer.
 - **A synthetic ladder through `ael stack`** (76 frames, five exposures from 1/2000 to 1/8 s, the same geometry):
   with the default `"handover": "exposure"` the verdict is WARN, 0.24 % along 1400 px of the isophote where
   1/125 s nears saturation; with `"gradual"` it is PASS, 0.08 %. The limb ramp makes no line in either. A ramp of
@@ -194,6 +205,11 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
 - **Nothing after the stack is followed**: the fusion of two telescopes, a mask, a layer inherited from an older
   version. Only `ael seams` on the result can find those, and it finds lines parallel to the Moon's limb, not
   along an isophote or the border of a frame.
+- **A line that both versions share is not seen.** That is what judging a change means. A layer inherited from an
+  older stack, a mask or a retouch that was already there must be judged on against off, and no command lists
+  those layers for you.
+- **Short lines need a finer arc.** With the default 6° a line shorter than 30 px is diluted; with 2° the reading
+  is noisier and the thresholds of the accepted arc rise with it.
 - **Judging a change needs another version.** For the first image of an eclipse there is none: the verdict of the
   stack is then the only judge, and `ael seams` alone gives places to look at. A person's eye on the strongest
   filter layer is still the last check.

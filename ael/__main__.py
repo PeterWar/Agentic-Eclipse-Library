@@ -67,6 +67,10 @@ def main(argv=None):
                     help="an arc to leave out, such as prominences (repeatable)")
     se.add_argument("--fail", type=float, help="fold across 1 px from which a line fails")
     se.add_argument("--warn", type=float, help="fold across 1 px from which a line is a warning")
+    se.add_argument("--arc-deg", type=float, default=6.0,
+                    help="degrees of limb over which the fold is averaged (6). A finer arc, such as 2, sees shorter "
+                         "lines and reads more noise")
+    se.add_argument("--min-arc-deg", type=float, default=4.0, help="shortest line that counts, in degrees (4)")
     se.add_argument("--from-px", type=float, default=3.0, help="first distance outside the limb that is judged (3)")
     se.add_argument("--reach-px", type=float, default=30.0, help="last distance outside the limb that is judged (30)")
     se.add_argument("--out", help="new directory for seams.json and limb_folds.png (must not exist)")
@@ -156,7 +160,7 @@ def main(argv=None):
             r = seams.limb_folds(image, (*geo.moon_xy, geo.moon_radius_px), against=other, valid=valid,
                                  protect=protect, relative=not a.levels, reference_arc=a.reference_arc,
                                  exclude_arcs=a.exclude_arc, fail_at=a.fail, warn_at=a.warn, from_px=a.from_px,
-                                 reach_px=a.reach_px)
+                                 reach_px=a.reach_px, arc_deg=a.arc_deg, min_arc_deg=a.min_arc_deg)
         except ValueError as exc:
             ap.error(str(exc))
         maps, dist = r.pop("maps"), r.pop("distance_px")

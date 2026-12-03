@@ -409,7 +409,10 @@ The figures and the method are in [`SEAMS.md`](SEAMS.md). The lessons, for whoev
   at three of the marked places and nowhere else, and the same image against itself gave nothing.
 - **A layer made on the older stack carries the old lines.** After the stack was cured, two lines were still
   there: a finishing layer made weeks earlier showed the old stack through its mask. And the edge of a mask that is
-  cut back is a new curve where two sources change shares.
+  cut back is a new curve where two sources change shares. Judging the new version against the previous one cannot
+  see this, because both have the layer: list the layers that were not computed again, and judge each one on
+  against off. One of the two places showed with the default arc of 6°; the other, where the fold is above the
+  threshold along 11 to 12 px, only with arcs of 2°.
 - **A check that measured nothing has not passed.** A control with an empty zone, or blind exactly at the contour
   it was written for, returned PASS. Count the samples, and plant a known line to see the check find it.
 
