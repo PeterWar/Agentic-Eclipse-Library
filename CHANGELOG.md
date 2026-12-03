@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+**Seams: the stack says where its weights would draw a line, and a command says which lines a change introduced.**
+A stack is a mean of frames that never agree exactly. Where the share of each frame in a pixel changes within a
+pixel or two, the stack keeps a fold of a few tenths of a percent, invisible in the linear data, that the detail
+filters draw as a fine line. On the 2026 image such a line came back in eight versions, each time where the rule
+of the day changed which frames made the pixel; what removed it was a recipe without thresholds
+([`docs/SEAMS.md`](docs/SEAMS.md)).
+
+- `ael stack` follows its own weights (`ael.seams.Provenance`): with the very weights of the stack it stacks a
+  label per frame (time, each exposure against the others, two random ones) and judges the fold of the result
+  across 1 px. It prints `seams: PASS | WARN | FAIL | NOT JUDGED` with the lines found, where they are and what to
+  change, returns it under `seams`, and writes it to the receipt (`parameters.seams`, gate
+  `no_seam_from_the_weights`) with `effective_frames.npy` and `seams.png`. A line shows from 0.3 % of the light
+  (FAIL) and the warning is from 0.1 %; a change of the number of frames by half between neighbouring pixels also
+  warns. The stack is written in every case. New keys `stack.seams` (default `true`) and `stack.frame_mismatch`
+  (default 0.02). No pixel of the stack changes.
+- `ael seams --input … --against … --geometry …` judges what a change did along the lunar limb, on a linear
+  stack, a filter layer or a saved picture, all around the Moon and from 3 px outside it
+  (`ael.seams.limb_folds`): FAIL or WARN on the lines that the change introduced, and a list of the ones it
+  removed. Without `--against` it only lists `CANDIDATES`: on a real image the chromosphere, the prominences and
+  the stars read like a seam or far more (130 candidates on the cured 2026 stack). With `--reference-arc` the
+  thresholds come from an arc that the user accepts by eye; `--exclude-arc` and `--protect` leave out what is not
+  corona. Exit code 0, 1 (FAIL) or 2 (NOT JUDGED: nothing was measured, which is not a pass). On the 2026 image
+  the old stack judged against the cured one fails at three of the places marked by eye and nowhere else.
+- `ael.seams.share_turnover`: the exact bound of the fold for any per-frame errors, when every weight map can be
+  kept.
+- **Found with it:** the default `"handover": "exposure"` makes a line along the isophote where an exposure nears
+  saturation (WARN, 0.24 % for frames 2 % apart, on a synthetic ladder of five exposures; injected into the 2026
+  stack, twice what the strongest filter shows on the side nobody marked). `"gradual"` removes it (0.08 %). The
+  default is **not** changed in this version; `examples/stack_config_template.json` now sets `"gradual"`, which
+  both connectors already used. The library's limb ramp (`moon_guard_px` 2, `limb_fade_px` 4) makes no such line.
+- Limits, stated in the guide: the check sees per-frame brightness errors in the patterns it tries, not errors
+  that vary inside a frame, nor anything done after the stack (a fusion of two telescopes, a mask, a layer made on
+  an older stack). The thresholds come from one image. The two connectors do not show the verdict yet: it is in
+  the receipt of their stack.
+- Rule 13 of `AGENTS.md`, a step in `skills/eclipse-first-steps/` and a section of `docs/FIELD_LESSONS.md`. Nine
+  tests with known truth (`ael/_tests/test_seams.py`).
+
 **The base instant: the stack asks which Moon the picture shows, and says what that choice leaves without data.**
 During totality the Moon crosses the Sun (28.5 px in 105 s on a 2026 train), so a picture shows the Moon of one
 instant, with its prominences and beads; the corona comes from every frame, each outside its own Moon. On the side

@@ -113,6 +113,11 @@ balance as channel ratios, no camera tone curve, no gamma, no export from a raw 
   every later step.
 - **Combine the exposure ladder** in linear light, weighting by exposure; a pixel is valid only where at least
   half a frame of real data supports it. Keep a map of valid pixels and one of coverage (frames per pixel).
+- **Let every frame come in and go out gradually.** Frames never agree exactly (sky, transparency, exposure
+  time), so where the stack swaps its frames within a pixel or two it keeps a fold that the detail filters draw
+  as a fine line. Never pick frames by counting them ("where at least N are clean, use only those") and never
+  cut a weight at a distance, a brightness or a frame border: use one continuous curve. What is under the Moon,
+  saturated or without data stays at zero.
 - **Check saturation exposure by exposure.** Short frames may retain the inner corona even when the
   displayed image looks white. Inspect the linear HDR and contribution weights before declaring lost data.
   If every exposure clips, mark it as missing; do not reconstruct it.
@@ -142,6 +147,36 @@ registration and calibration first. Choose `moon_guard_px` from the light your b
 frames (`ael.stack.limb_loss_profile`), not from the default 2 px: set it where the loss is below 0.5 % and declare
 the loss as `stack.limb_loss`, so that `ael coverage` and `ael stack` check it ("The limb margin" in
 `docs/DEVELOP.md`). A guard inside the loss leaves a groove that the detail filters draw as a line along the limb. Geometric coverage is distinct from saturation weights.
+
+**Before any filter, read the `seams:` lines that `ael stack` prints** (they are also in `receipt.json`, under
+`parameters.seams`). The stack follows its own weights and says whether they change frames abruptly anywhere:
+
+| It says | Do this |
+|---|---|
+| `PASS` | Go on. |
+| `WARN` or `FAIL`, probe `exposure … s` | Set `"handover": "gradual"` in the stack recipe (the template has it) and stack again. |
+| `WARN` or `FAIL`, probe `time` or `random`, a few px outside the limb | Widen `limb_fade_px` (try 12) and stack again. Never lower `moon_guard_px` below the measured limb loss. |
+| `WARN` or `FAIL` elsewhere | A frame ends or is masked along that curve: open `effective_frames.npy` there and feather what cuts it. |
+| `FAIL` | Do not filter that stack. |
+| `NOT JUDGED` | It is not a pass: tell the user that seams were not checked. |
+
+Never cure such a line by moving the threshold that makes it, or by smoothing or masking the filter layer over it:
+the line moves and comes back.
+
+**After every change of recipe, judge the change.** Keep the previous linear stack, the previous strongest detail
+layer and the previous saved picture, and run on each of the three:
+
+```bash
+python -m ael seams --input <new>.npy --against <previous>.npy --geometry stack/geometry.json --reference-arc FROM TO --out <new folder>
+#   add --valid stack/valid.npy for the linear stack, and --levels for a layer or a picture in display levels
+```
+
+`--reference-arc` is an arc of the limb that the user accepts by eye in the previous version (degrees clockwise
+from the top of the image). `FAIL`: the change introduced a line; find which step made it by changing one thing at
+a time. `NOT JUDGED`: not a pass. Without `--against` the command only lists `CANDIDATES`: beside the limb, real
+structure (the chromosphere, a prominence, a star) reads like a seam, so **never cure a candidate before you have
+seen it move or vanish with the recipe**. For the first image there is no previous version: the `seams:` verdict
+of the stack is then the only judge. Full guide: `docs/SEAMS.md`.
 Hot-pixel detection needs confirmed dithering and uses local-noise-normalised residuals.
 With clouds, supply frozen spatial transmission/background maps and use two-band weighting;
 never fit just one scalar per frame or share fitted corrections between independent witnesses.
@@ -239,6 +274,9 @@ limitations found while checking it are in the
 
 Show the result, then let the user lead the aesthetics (opacities, combinations, curves). When they point at a
 defect — a ring, a seam, a stain at the limb — go to `skills/corregeix-artefactes/` and cure it where it is born.
+A fine line parallel to the limb that comes back after every cure is a seam of the stack until shown otherwise:
+`docs/SEAMS.md`. A layer made on an older stack carries the old lines: regenerate it, or measure the picture with
+that layer on and off.
 
 When they publish, suggest (never impose) the courtesy credit line in `AGENTS.md`.
 

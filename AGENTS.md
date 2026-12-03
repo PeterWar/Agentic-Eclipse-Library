@@ -37,6 +37,7 @@ choose another instant or keep theirs with the corona of the frames a few second
 | Darks, flats, stacking, noise, linearity, weights | `skills/apilatge-imatges-eclipsi/SKILL.md` |
 | Registration, HDR fusion, filters, tone curve, Photoshop layers, gates | `skills/postprocessat-corona/SKILL.md` |
 | Rings, seams, ghosts, striping, limb fringes, marks drawn by the photographer | `skills/corregeix-artefactes/SKILL.md` |
+| A fine line parallel to the lunar limb or along an isophote that comes back after every cure | `docs/SEAMS.md`, then the `seams:` lines of `ael stack` and `python -m ael seams` |
 | Sky, absolute brightness, differential extinction under a low Sun | `docs/DEVELOP.md` (extinction recipe), then `docs/FIELD_LESSONS.md` |
 | Comparing with K-Cor, SOHO/LASCO or SDO/AIA; brightness in mean solar brightness | `skills/coronagraph-comparison/SKILL.md`, then `README_AEL.md` |
 | Structure images, unrolled (polar) views, coronal motion and animations | `skills/corona-visualizations/SKILL.md`, then `README_AEL.md` and `python -m ael selftest` |
@@ -97,6 +98,19 @@ Each of these was learnt the hard way in this project; the skills give the detai
     starts there. Never give the map a margin "to be safe": the corona between prominences and next to the limb is
     what one wants. Bands along an edge of the data are cured in the operator, never by switching scales off near
     the edge. How to read the verdict of the command and what never to do: [`docs/INNER_LIMIT.md`](docs/INNER_LIMIT.md).
+13. **A stack draws a line wherever it changes its frames abruptly.** Frames never agree exactly, so where the
+    share of each frame in a pixel changes within a pixel or two, the stack keeps a fold of a few tenths of a
+    percent that the detail filters draw as a fine line. Every frame, exposure, telescope or layer therefore enters
+    and leaves through one continuous curve: no rule that counts frames ("where at least N are clean, use only
+    those"), no cut at a distance, a brightness or a frame border. What is physically invalid (under the Moon,
+    saturated, without data) stays at zero. `ael stack` follows its own weights and prints a `seams:` verdict:
+    read it before filtering, and on WARN or FAIL change the weights and stack again; never move a threshold to
+    move the line, and never smooth or mask the filter layer over it. After a change of recipe, `ael seams
+    --against <the same image from the previous version>` says which lines the change introduced along the limb,
+    all around the Moon and not only where the last one was; alone it only lists candidates, because real
+    structure beside the limb reads like a seam, and a candidate is never cured before it is seen to move with the
+    recipe. A layer made on an older stack carries the old lines. Commands, verdicts and limits:
+    [`docs/SEAMS.md`](docs/SEAMS.md).
 
 ## Help users share what they learn
 

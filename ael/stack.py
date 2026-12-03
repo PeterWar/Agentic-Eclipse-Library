@@ -14,7 +14,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import calibrate, io
+from . import calibrate, io, seams
 from .filters import normalized_gaussian
 from .geometry import EclipseGeometry
 
@@ -492,6 +492,55 @@ def limb_loss_profile(near, clean, near_moon, clean_moon, *, reach_px=8.0, step_
                 normalisation=round(norm, 6))
 
 
+def seam_advice(report, guard, fade):
+    """What to try, in the words of the recipe, for the lines of a seams report (:func:`ael.seams.judge`)."""
+    if report['verdict'] in ('PASS', 'NOT JUDGED'):
+        return []
+    advice = []
+    worst = report['worst']
+    if any(r['probe'].startswith('exposure') for r in worst):
+        advice.append('Where one exposure takes over from the next within a pixel or two (the lines shown by an '
+                      '"exposure" probe): set stack.handover to "gradual" and stack again.')
+    near = [r for r in worst if not r['probe'].startswith('exposure') and r.get('outside_limb_px', 1e9) <= guard + fade + 8]
+    if near:
+        advice.append(f'Where frames enter beside their own limb within a pixel or two (the lines within '
+                      f'{guard + fade + 8:g} px of the Moon): widen stack.limb_fade_px (it is {fade:g}; try {max(12., 3 * fade):g}) '
+                      'and stack again. Never lower moon_guard_px below the declared limb loss to gain pixels.')
+    if any(r not in near and not r['probe'].startswith('exposure') for r in worst):
+        advice.append('Elsewhere a frame ends or is masked along that curve (its border, a cloud or defect mask): look at '
+                      'effective_frames.npy there and feather what cuts it.')
+    if report.get('limb_fill'):
+        advice.append(report['limb_fill'])
+    advice.append('Do not move a threshold to move the line, and do not smooth or mask the filter layer over it: change '
+                  'the weights and stack again. If a line stays, tell the user where it is and look at that place in '
+                  'the strongest filter layer ("ael seams --against" compares that layer with the one of another recipe).')
+    return advice
+
+
+def seam_lines(report):
+    """The seams verdict as lines of text for the person or agent that runs the stack."""
+    if report['verdict'] == 'NOT JUDGED':
+        return [f"seams: NOT JUDGED ({report.get('note', 'nothing to judge')}). This is not a pass."]
+    head = (f"seams: {report['verdict']} · for frames that disagree by {100 * report['mismatch']:g} % the weights make a "
+            f"fold of at most {100 * report['largest_fold']:.3f} % of the light across 1 px "
+            f"(FAIL: {100 * report['fail_at']:g} % or more along {report['min_length_px']:g} px; "
+            f"WARN: {100 * report['warn_at']:g} % or more along {report['min_length_px']:g} px)")
+    out = [head]
+    for r in report['worst'][:6]:
+        where = (f", {r['outside_limb_px']:g} px outside the limb at {r['around_moon_deg']:g} deg" if 'outside_limb_px' in r
+                 else f", around x={r['at_xy'][0]}, y={r['at_xy'][1]}")
+        value = (f"the number of frames changes x{r['fold']:g} between neighbouring pixels" if r['kind'] == 'grain'
+                 else f"up to {100 * r['fold']:.3f} % across {r['step_px']} px")
+        out.append(f"  {r['level']} · {r['kind']} · {value}, {r['length_px']:g} px long{where} · shown by \"{r['probe']}\"")
+    if report['lines_found'] > 6:
+        out.append(f"  ... and {report['lines_found'] - 6} more in the receipt")
+    out += [f"  -> {a}" for a in report.get('what_to_do', [])]
+    if report['verdict'] == 'FAIL':
+        out.append('  The stack was written, but DO NOT FILTER IT YET: the detail filters would draw these lines. '
+                   'See docs/SEAMS.md.')
+    return out
+
+
 def coverage_from_config(config_path):
     """The table of base instants for a stack recipe, without reading a pixel: run it before stacking and show it to
     the user, who chooses the base instant."""
@@ -535,6 +584,13 @@ def stack_from_config(config_path, out_dir, *, progress=print):
     ``"fill"`` (the corona of the frames that show them beside their own limb, from ``fill_min_distance_px`` of it,
     0 by default: observed light blurred by the limb, marked in ``limb_fill.npy``). The Moon of the base instant goes
     to ``geometry.json``; ``empty.npy`` marks what is left without data beside it.
+
+    Seams (``docs/SEAMS.md``): while stacking, :class:`ael.seams.Provenance` follows the very weights of the stack and
+    says where they would draw a line that the detail filters then show, for frames that disagree by
+    ``stack.frame_mismatch`` (0.02: the most two frames disagree about the same pixel, as a fraction of the light).
+    The verdict is printed, returned under ``seams`` and written to the receipt (gate ``no_seam_from_the_weights``);
+    ``effective_frames.npy`` and ``seams.png`` are the maps to look at. A FAIL does not stop the stack: it says
+    not to filter it yet. ``stack.seams: false`` turns the check off (it costs a few float32 maps of the canvas).
     """
     config_path = Path(config_path).resolve(); base = config_path.parent
     cfg = json.loads(config_path.read_text())
@@ -553,7 +609,8 @@ def stack_from_config(config_path, out_dir, *, progress=print):
         raise ValueError('solar geometry must be finite with a positive radius')
     settings = cfg.get('stack', {})
     keys(settings, 'canvas taper_start handover band_sigma_px clouds hot_pixels defects moon_guard_px limb_fade_px '
-                   'gain_e_per_dn read_noise_dn base_instant empty_pixels fill_min_distance_px limb_loss', 'stack')
+                   'gain_e_per_dn read_noise_dn base_instant empty_pixels fill_min_distance_px limb_loss '
+                   'seams frame_mismatch', 'stack')
     for f in frames:
         keys(f, 'path kind pattern iso train exposure_s black white dark flat transmission background flux_scale '
              'linearity_fraction reference_to_input moon_xy moon_radius_px cirrus_fraction time_s note', 'frame')
@@ -585,6 +642,12 @@ def stack_from_config(config_path, out_dir, *, progress=print):
     if not np.isfinite([gain, noise, guard, fade]).all() or gain <= 0 or min(noise, guard) < 0 or fade <= 0:
         raise ValueError('finite gain >0, read noise >=0, moon guard >=0 and limb fade >0 required')
     margin = limb_margin(settings, guard)
+    seams_on = settings.get('seams', True)
+    if not isinstance(seams_on, bool):
+        raise ValueError('seams must be true or false')
+    mismatch = float(settings.get('frame_mismatch', seams.DEFAULT_MISMATCH))
+    if not np.isfinite(mismatch) or not 0 < mismatch < 1:
+        raise ValueError('frame_mismatch is a fraction of the light: it must lie between 0 and 1')
     for f in frames:
         if 'moon_xy' not in f or 'moon_radius_px' not in f or len(f['moon_xy']) != 2 or \
                 not np.isfinite([*f['moon_xy'], f['moon_radius_px']]).all() or float(f['moon_radius_px']) <= 0:
@@ -701,6 +764,13 @@ def stack_from_config(config_path, out_dir, *, progress=print):
     fill = None
     if policy == 'fill':
         fill = [np.zeros(numerator[box].shape, np.float64), np.zeros(denominator[box].shape, np.float64)]
+    # What makes each pixel (docs/SEAMS.md). With two bands the light is in the coarse one, so its weights are followed.
+    trace = None
+    if seams_on and len(frames) > 1:
+        times = [f.get('time_s') for f in frames]
+        timed = all(isinstance(t, (int, float)) and np.isfinite(t) for t in times) and len(set(times)) > 1
+        trace = seams.Provenance((h, w), len(frames), order=times if timed else None,
+                                 exposure=[float(f['exposure_s']) for f in frames])
     for index, (f, matrix) in enumerate(zip(frames, matrices)):
         progress(f"stack {index+1}/{len(frames)}: {Path(f['path']).name}")
         value, ratio, pat = _prepare(f, base)
@@ -738,6 +808,8 @@ def stack_from_config(config_path, out_dir, *, progress=print):
             cw = np.where(good, wt/np.maximum(variance,1e-12), 0)
             coarse_num += cw[...,None]*low; coarse_den += cw
             rgb = rgb-low
+        if trace is not None:
+            trace.add(index, cw if band_sigma else fine_weight)
         numerator += fine_weight[...,None]*rgb
         denominator += fine_weight
         frame_reports.append(dict(observed_pixels=int((support>=.5).sum()),
@@ -749,6 +821,14 @@ def stack_from_config(config_path, out_dir, *, progress=print):
         result += coarse_num/np.maximum(coarse_den[...,None],1e-30)
     result[~valid] = np.nan
     result = result.astype(np.float32)
+    seam_report, seam_maps = None, {}
+    if trace is not None:
+        seam_report = trace.report(valid, mismatch, keep_map=True,
+                                   moon=(moon['xy'][0]-origin[0], moon['xy'][1]-origin[1], moon['radius_px']))
+        seam_maps = dict(effective_frames=np.where(valid, trace.effective_frames(), 0).astype(np.float32),
+                         fold=seam_report.pop('fold', None))
+        seam_report['weights_followed'] = 'coarse band' if band_sigma else 'stack'
+        del trace
     alpha = np.where(valid, smoothstep(distance, guard, guard+fade), 0).astype(np.float32)
     # The base instant on the data: what is left without clean data beside its Moon and, if asked, the corona that the
     # frames show there beside their own limb.
@@ -770,6 +850,10 @@ def stack_from_config(config_path, out_dir, *, progress=print):
                     ('coverage', footprint_sum), ('weight', denominator.astype(np.float32)), ('alpha', alpha),
                     ('empty', empty), ('limb_fill', limb_fill)]:
         p = out/f'{name}.npy'; np.save(p,a); files[name] = p
+    if seam_maps.get('effective_frames') is not None:
+        p = out/'effective_frames.npy'; np.save(p, seam_maps['effective_frames']); files['effective_frames'] = p
+    if seam_maps.get('fold') is not None:
+        files['seams_png'] = seams.seams_png(out/'seams.png', seam_maps['fold'], seam_report['fail_at'])
     files['tiff'] = io.save_tiff(out/'linear.tif', result, description='Linear sensor RGB in DN/s; invalid pixels NaN')
     outgeo.to_json(out/'geometry.json'); files['geometry'] = out/'geometry.json'
     inputs = {'config':config_path}
@@ -782,12 +866,27 @@ def stack_from_config(config_path, out_dir, *, progress=print):
              'no_empty_pixels_beside_base_moon': not bool(empty.any())}
     if margin['checked']:
         gates['moon_guard_beyond_declared_limb_loss'] = margin['warning'] is None
+    if seam_report is None:
+        seam_report = dict(gate='seams', verdict='NOT JUDGED', passed=None, worst=[], lines_found=0,
+                           note='turned off (stack.seams is false)' if not seams_on else 'one frame: no frames to change')
+    if int(filled.sum()):
+        # The patch taken from frames beside their own limb is made apart from the weights that were followed.
+        seam_report['limb_fill'] = (f'{int(filled.sum())} pixels beside the Moon were filled from frames within the guard '
+                                    'of their own limb: the border of that patch is a change of frames that was not '
+                                    'followed. Look at it in the strongest filter layer.')
+        if seam_report['verdict'] == 'PASS':
+            seam_report['verdict'] = 'WARN'
+    if seam_report['passed'] is not None:
+        gates['no_seam_from_the_weights'] = bool(seam_report['passed'])
+    seam_report['what_to_do'] = seam_advice(seam_report, guard, fade)
+    for line in seam_lines(seam_report):
+        progress(line)
     base_report = dict(moon, canvas_xy=list(outgeo.moon_xy), empty_pixels_policy=policy, planned_from_geometry=planned,
                        empty_pixels_found=found, filled_from_frames_beside_their_limb=int(filled.sum()),
                        empty_pixels_left=int(empty.sum()))
     receipt = io.write_receipt(out/'receipt.json', product='linear stack', inputs=inputs, outputs=files,
         parameters=dict(recipe=cfg, canvas=canvas, origin_reference_xy=origin, frames=frame_reports,
-                        base_instant=base_report, limb_margin=margin,
+                        base_instant=base_report, limb_margin=margin, seams=seam_report,
                         hot_pixels_per_plane=[] if hot is None else [int(a.sum()) for a in hot],
                         defects=settings.get('defects'),
                         median_rgb_dn_per_s=colour.tolist(), colour_region='all valid pixels, unbalanced sensor RGB'),
@@ -795,10 +894,15 @@ def stack_from_config(config_path, out_dir, *, progress=print):
         'Coverage is geometric, support excludes saturation. No saturated-pixel reconstruction. '
         'No absolute photometry, uncertainty budget or scientific validation implied. '
         'The Moon in geometry.json is the one of the base instant. empty.npy: corona beside it left without data. '
-        'limb_fill.npy: corona taken from frames that show it within the guard of their own limb (blurred by the limb).')
+        'limb_fill.npy: corona taken from frames that show it within the guard of their own limb (blurred by the limb). '
+        'seams: what the weights would draw for per-frame brightness errors in the tested patterns only; it does not see '
+        'errors inside a frame, nor anything done after the stack (docs/SEAMS.md).')
     if not valid.any():
         raise ValueError(f'no observed output pixels; diagnostics retained at {receipt}')
     return dict(files={k:str(v) for k,v in files.items()},receipt=str(receipt),shape=shape,limb_margin=margin,
+                seams={k: seam_report.get(k) for k in ('verdict', 'passed', 'largest_fold', 'mismatch', 'lines_found',
+                                                        'what_to_do', 'note', 'limb_fill') if k in seam_report}
+                      | dict(worst=seam_report['worst'][:5]),
                 base_instant={k: base_report[k] for k in ('how', 'position', 'canvas_xy', 'radius_px', 'empty_pixels_policy',
                                                           'empty_pixels_found', 'filled_from_frames_beside_their_limb',
                                                           'empty_pixels_left')})

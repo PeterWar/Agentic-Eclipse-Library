@@ -29,9 +29,15 @@ python -m ael demo-motion --out demo/   # what a detected motion looks like (syn
 ## Stack and develop
 
 ```sh
-python -m ael stack --config stack.json --out stack_run/
+python -m ael stack --config stack.json --out stack_run/      # prints a "seams:" verdict: read it before filtering
 python -m ael filters --config filters.json --out filter_run/
+python -m ael seams --input stack_run/linear.npy --against previous_run/linear.npy --geometry stack_run/geometry.json --valid stack_run/valid.npy --out seams_run/
 ```
+
+`ael stack` follows its own weights and says whether they change frames abruptly anywhere: a detail filter draws
+that as a fine line. After a change of recipe, `ael seams` says which such lines the change introduced along the
+lunar limb, on the linear stack, a filter layer or the saved picture; alone it only lists candidates, because real
+structure beside the limb reads like a seam (`docs/SEAMS.md` in the repository).
 
 Start with [`docs/DEVELOP.md`](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.5.0/docs/DEVELOP.md) and the JSON templates in `examples/`.
 Registration and calibration must be measured and declared first. The default filters

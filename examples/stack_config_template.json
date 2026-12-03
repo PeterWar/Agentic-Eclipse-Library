@@ -1,5 +1,5 @@
 {
-  "note": "moon_guard_px 2 is the default, not a recommendation: measure the light your blurred limb takes (ael.stack.limb_loss_profile), set the guard where it is below 0.5 % and declare it as stack.limb_loss; see 'The limb margin' in docs/DEVELOP.md",
+  "note": "moon_guard_px 2 is the default, not a recommendation: measure the light your blurred limb takes (ael.stack.limb_loss_profile), set the guard where it is below 0.5 % and declare it as stack.limb_loss; see 'The limb margin' in docs/DEVELOP.md. handover gradual: each exposure gives way to the next across its whole taper, so the stack draws no line there (docs/SEAMS.md); read the 'seams:' lines that ael stack prints",
   "geometry": {"shape": [4000,6000], "sun_xy": [3000,2000], "sun_radius_px": 450,
     "moon_xy": [3003,2001], "moon_radius_px": 460, "note": "EXAMPLE ONLY: replace with measured geometry"},
   "frames": [
@@ -10,7 +10,7 @@
       "black": 512, "white": 16000, "linearity_fraction": 0.95,
       "reference_to_input": [[1,0,2],[0,1,-1]], "moon_xy": [3005.5,2000], "moon_radius_px": 460}
   ],
-  "stack": {"canvas": "union", "taper_start": 0.8, "moon_guard_px": 2, "limb_fade_px": 4,
+  "stack": {"canvas": "union", "taper_start": 0.8, "handover": "gradual", "moon_guard_px": 2, "limb_fade_px": 4,
     "band_sigma_px": 0, "hot_pixels": {"enabled": false},
     "base_instant": "ASK THE USER: first, middle, last, {\"frame\": name} or {\"position\": p}; run `ael coverage` first",
     "empty_pixels": "stop"}

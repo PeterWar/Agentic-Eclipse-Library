@@ -47,6 +47,29 @@ def main(argv=None):
     m.add_argument("--out", required=True)
     d = sub.add_parser("demo-motion", help="synthetic demonstration with known truth")
     d.add_argument("--out", required=True)
+    se = sub.add_parser("seams", help="image or filter layer + geometry -> lines parallel to the Moon's limb, all "
+                                      "around. With --against, the change from another version is judged; alone, the "
+                                      "lines are candidates (`ael stack` judges its own weights)")
+    se.add_argument("--input", required=True, help=".npy/.tif/.png image or layer, (H,W) or (H,W,3)")
+    se.add_argument("--against", help="the same image made by another recipe or in the previous version (same canvas): "
+                                      "what both share cancels, and the change is judged (FAIL, WARN or PASS)")
+    se.add_argument("--geometry", required=True, help="geometry JSON of that canvas, with the Moon the picture shows")
+    se.add_argument("--valid", help="optional boolean .npy: where the image has data")
+    se.add_argument("--protect", help="optional boolean .npy: what is not corona (limb, chromosphere, prominences, "
+                                      "beads), left out like missing data")
+    se.add_argument("--levels", action="store_true",
+                    help="the input is a filter layer or a displayed image, not linear light: the thresholds must "
+                         "come from --reference-arc (or --fail and --warn, across 1 px)")
+    se.add_argument("--reference-arc", nargs=2, type=float, metavar=("FROM", "TO"),
+                    help="an arc that you accept by eye, in degrees clockwise from the top of the image (read on "
+                         "--against when there is one)")
+    se.add_argument("--exclude-arc", nargs=2, type=float, action="append", default=[], metavar=("FROM", "TO"),
+                    help="an arc to leave out, such as prominences (repeatable)")
+    se.add_argument("--fail", type=float, help="fold across 1 px from which a line fails")
+    se.add_argument("--warn", type=float, help="fold across 1 px from which a line is a warning")
+    se.add_argument("--from-px", type=float, default=3.0, help="first distance outside the limb that is judged (3)")
+    se.add_argument("--reach-px", type=float, default=30.0, help="last distance outside the limb that is judged (30)")
+    se.add_argument("--out", help="new directory for seams.json and limb_folds.png (must not exist)")
     t = sub.add_parser("selftest", help="run the tests with known truth")
     a = ap.parse_args(argv)
 
@@ -117,6 +140,54 @@ def main(argv=None):
         print(f"{len(r['candidates'])} candidates: check them by eye in candidates_visual_check.png")
     elif a.cmd == "demo-motion":
         print(json.dumps(pipelines.demo_motion_synthetic(a.out), indent=1, default=float))
+    elif a.cmd == "seams":
+        from pathlib import Path
+        from . import seams
+        if a.out and Path(a.out).exists():
+            ap.error(f"{a.out} already exists")
+        geo = EclipseGeometry.from_json(a.geometry)
+        if geo.moon_xy is None or geo.moon_radius_px is None:
+            ap.error("the geometry has no Moon: measure it first (ael geometry)")
+        image = np.asarray(aio.load_array(a.input), np.float32)
+        other = np.asarray(aio.load_array(a.against), np.float32) if a.against else None
+        valid = np.load(a.valid).astype(bool) if a.valid else None
+        protect = np.load(a.protect).astype(bool) if a.protect else None
+        try:
+            r = seams.limb_folds(image, (*geo.moon_xy, geo.moon_radius_px), against=other, valid=valid,
+                                 protect=protect, relative=not a.levels, reference_arc=a.reference_arc,
+                                 exclude_arcs=a.exclude_arc, fail_at=a.fail, warn_at=a.warn, from_px=a.from_px,
+                                 reach_px=a.reach_px)
+        except ValueError as exc:
+            ap.error(str(exc))
+        maps, dist = r.pop("maps"), r.pop("distance_px")
+        r.pop("angle_deg")
+        r["input"] = str(a.input)
+        r["against"] = str(a.against) if a.against else None
+        if a.out:
+            out = Path(a.out)
+            out.mkdir(parents=True)
+            import cv2
+            judged = (dist >= a.from_px) & (dist <= a.reach_px)
+            level = seams.FOLD_FAIL if not a.levels and a.fail is None else (a.fail or float(np.nanmax(np.abs(maps[1][judged])) or 1))
+            picture = np.clip(np.nan_to_num(np.abs(maps[1][judged])) / level, 0, 1)
+            cv2.imwrite(str(out / "limb_folds.png"), (np.repeat(picture, 4, axis=0) * 255 + .5).astype(np.uint8))
+            (out / "seams.json").write_text(json.dumps(r, indent=1) + "\n")
+            r["files"] = dict(report=str(out / "seams.json"), picture=str(out / "limb_folds.png"))
+        print(json.dumps(r, indent=1))
+        if r["verdict"] == "NOT JUDGED":
+            print(f"seams: NOT JUDGED ({r['note']}). This is not a pass.", file=sys.stderr)
+            return 2
+        what = ("line(s) that the change introduced" if a.against else "line(s) along the limb")
+        print(f"seams: {r['verdict']} · {r['lines_found']} {what}"
+              + (f", {r['lines_removed']} removed" if a.against else "")
+              + f" · {r['samples_judged']} samples judged ({100 * r['judged_fraction']:.0f} % of the surroundings of the "
+                f"Moon)", file=sys.stderr)
+        for w in r["worst"][:8]:
+            print(f"  {w['level']} · {w['from_deg']:g} to {w['to_deg']:g} deg, {w['distance_px']:g} px outside the limb, "
+                  f"across {w['step_px']} px: {w['fold']:g} (threshold {w['threshold']:g})", file=sys.stderr)
+        if r["verdict"] == "CANDIDATES":
+            print("  These are candidates, not a verdict: " + r["note"], file=sys.stderr)
+        return 1 if r["verdict"] == "FAIL" else 0
     elif a.cmd == "selftest":
         from ._tests.runner import run
         return run()

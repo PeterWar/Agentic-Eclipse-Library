@@ -9,9 +9,11 @@ working directory. Every output directory must be new.
 ```sh
 pip install ".[raw,photoshop]"
 ael selftest
-ael stack --config stack.json --out stack_run/
+ael stack --config stack.json --out stack_run/           # read its "seams:" lines before filtering
 ael extinction --config extinction.json --out ext_run/   # optional: low Sun
 ael filters --config filters.json --out filter_run/
+ael seams --input stack_run/linear.npy --against previous_run/linear.npy --geometry stack_run/geometry.json \
+          --valid stack_run/valid.npy --out seams_run/   # after a change of recipe: the lines it introduced along the limb
 ```
 
 ## Stack recipe
@@ -86,12 +88,21 @@ normalised interpolation. No reconstruction is made where every exposure clips.
   of the next shorter exposure has at the middle of the taper, so the shorter one
   takes over across the whole taper. Filters that normalise by the local noise
   (WOW, ACHF) draw a sudden change of grain as a contour along the isophotes.
+  `"exposure"` also changes the light there: if the frames of one exposure are 2 %
+  off the others, the stack keeps a fold of about 0.2 % along that isophote, and the
+  detail filters draw it as a line all around the Sun. `ael stack` warns of it by
+  itself (see "Seams" below). The template and both connectors use `"gradual"`.
 - `moon_guard_px`, `limb_fade_px`: exclusion and weighting ramp outside each Moon
   (2 and 4 native pixels by default). These are data-dependent recipe choices: **choose the guard from the
   measured blur of your limb**, not from the default (see "The limb margin" below).
 - `limb_loss` (optional): the light that a frame's blurred limb takes, declared so that `ael coverage` and
   `ael stack` check the guard against it. `{"measured": [[distance_px, fraction lost], ...]}` from your frames,
   or `{"psf_sigma_px": sigma}` for a Gaussian blur (a lower bound). It changes no pixel.
+- `seams` (default `true`): follow the weights of the stack and say whether they change frames abruptly anywhere
+  (see "Seams" below). `false` turns the check off; the verdict is then NOT JUDGED, which is not a pass.
+- `frame_mismatch` (default 0.02): the most that two frames disagree about the same pixel, as a fraction of the
+  light. The fold that the check predicts is this number times what the weights do. Measure it where two frames
+  both see clean corona; do not lower it to obtain a pass.
 - `hot_pixels`: optional `{ "enabled": true, "dithered": true, "threshold": 6,
   "persistence": .8, "read_noise_dn": 3, "gain_e_per_dn": 1 }`. Only enable for
   at least three dithered frames. Signed persistent residuals are normalised by
@@ -116,8 +127,37 @@ Outputs: `linear.npy` and float32 `linear.tif` (DN/s sensor RGB); `valid.npy`;
 `support.npy` (sum of usable interpolation support, without exposure/limb taper);
 `coverage.npy` (geometric sensor coverage, independent of saturation);
 `weight.npy`; `alpha.npy`; shifted `geometry.json`; and a hashed `receipt.json`.
+With more than one frame, also `effective_frames.npy` (how many frames make each pixel) and
+`seams.png` (the fold that the weights would draw; white is the level that shows as a line).
 There is no formal uncertainty map: the two-band variance is a weighting model,
 not a propagated absolute-photometry uncertainty budget.
+
+### Seams: the line a stack draws where it changes its frames
+
+Frames never agree exactly. Where the share of each frame in a pixel changes within a pixel or two along a curve,
+the stack keeps a fold of a few tenths of a percent that the detail filters draw as a fine line. `ael stack`
+follows its own weights and prints the verdict, which is also returned under `seams` and written to the receipt
+(`parameters.seams`, gate `no_seam_from_the_weights`):
+
+```
+seams: WARN · for frames that disagree by 2 % the weights make a fold of at most 0.240 % of the light across 1 px (FAIL: 0.3 % or more along 30 px; WARN: 0.1 % or more along 30 px)
+  WARN · fold · up to 0.240 % across 1 px, 1401.5 px long, 39.5 px outside the limb at 358 deg · shown by "exposure 0.008 s"
+  -> Where one exposure takes over from the next within a pixel or two (the lines shown by an "exposure" probe): set stack.handover to "gradual" and stack again.
+```
+
+PASS: go on. WARN: change the recipe as the message says and stack again, or go on and look at that place in the
+strongest filter layer. FAIL: do not filter that stack. NOT JUDGED (one frame, or the check turned off): not a
+pass. The stack is written in every case; the verdict does not stop the command.
+
+`ael seams` looks for the effect on any image or layer: it unrolls the surroundings of the Moon and measures the
+fold along the radius, arc by arc, all around. It judges a **change**: give it the same image from the previous
+version or from another recipe (`--against`) and it fails on the lines that the change introduced and lists the
+ones it removed. Alone it only lists `CANDIDATES`, because real structure beside the limb (the chromosphere, a
+prominence, a star) reads like a seam or far more. On a filter layer or the saved picture (`--levels`), and on any
+real image, give it an arc that you accept by eye (`--reference-arc FROM TO`, degrees clockwise from the top): it
+warns above the largest fold of that arc and fails above twice it. `--exclude-arc` and `--protect` leave out what
+is not corona. It exits with 0 (PASS, WARN or CANDIDATES), 1 (FAIL) or 2 (NOT JUDGED). What it sees, what it does
+not, what was measured and what never to do: [`SEAMS.md`](SEAMS.md).
 
 ### The limb margin: `moon_guard_px`
 

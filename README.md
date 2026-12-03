@@ -30,7 +30,10 @@ layered 16-bit Photoshop project, and add the three most useful corona filters f
 `ael stack` builds a linear stack with explicit calibration and registration. It asks for the **base instant**:
 the instant whose Moon, prominences and beads the picture shows. `ael coverage` says, before stacking, how much
 corona beside the limb each base instant leaves without clean data, so that the user can choose another instant,
-or keep theirs and take there the corona of the frames a few seconds away. `ael extinction`
+or keep theirs and take there the corona of the frames a few seconds away. The stack follows its own weights and
+says whether they change frames abruptly anywhere, which is what the detail filters draw as a fine line along the
+limb or along an isophote; after a change of recipe, `ael seams` says which such lines the change introduced
+along the limb, on any image or layer ([seams](docs/SEAMS.md)). `ael extinction`
 corrects that stack for differential atmospheric extinction when the Sun is low, after
 subtracting the sky. `ael filters` adds the first three filters or sixteen portable variants
 and an optional verified PSB. `ael coronagraph` checks the corona against K-Cor, SOHO/LASCO and
