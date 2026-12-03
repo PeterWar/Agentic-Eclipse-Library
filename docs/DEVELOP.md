@@ -92,17 +92,48 @@ normalised interpolation. No reconstruction is made where every exposure clips.
   off the others, the stack keeps a fold of about 0.2 % along that isophote, and the
   detail filters draw it as a line all around the Sun. `ael stack` warns of it by
   itself (see "Seams" below). The template and both connectors use `"gradual"`.
-- `moon_guard_px`, `limb_fade_px`: exclusion and weighting ramp outside each Moon
+- `moon_guard_px`, `limb_fade_px`: exclusion and ramp outside each Moon
   (2 and 4 native pixels by default). These are data-dependent recipe choices: **choose the guard from the
-  measured blur of your limb**, not from the default (see "The limb margin" below).
+  measured blur of your limb**, not from the default (see "The limb margin" below). With `"entry": "share"` the ramp
+  is the length along which a frame's share rises, also from the border of its sensor: use 12.
+- `entry`: how a frame comes in from its own borders (its limb plus the guard, the edge of its sensor, its burnt
+  pixels). `"weight"` (default, the only one up to 1.5.0): its weight rises along `limb_fade_px`, from its limb
+  only. That is enough when every frame has about the same exposure. With a ladder of exposures it is not, however
+  long the ramp: a frame of 1/8 s that comes in where only bursts of 1/3200 s were weighs hundreds of times more
+  than all of them, so it takes the pixel over in a fraction of a pixel, and the stack keeps a fold there. A frame
+  also ends at once at the border of its sensor, which matters as soon as the mount drifts. `"share"`: where some
+  frame is coming in, the **share** of each frame is decided once all the frames are known. Every level of entry,
+  from 0 to 1, is split among the frames that have reached it in proportion to their weights
+  (`ael.stack.entry_shares`): a frame that comes in where others are settled gets its level times the share it
+  would have, however heavy it is, and where all come in together the weights are those of `"weight"`, the ones of
+  least noise. Each frame also steps back from its own burnt pixels along `limb_fade_px`, in space. It keeps the
+  pixels where some frame is coming in, of every frame, in memory (0.7 GiB for 67 frames of 32 megapixels; it
+  stops above 6 GiB), and is not available with two bands. The template uses `"share"`; the connectors do not yet.
+- `match_frames` (default `false`): frames never agree exactly about the same place (the transparency and the
+  brightness of the sky change during the totality, an exposure time is a little off). With `true` the stack is
+  made twice: a first pass measures every frame against the stack of all in cells of 16 px, where the frame is
+  fully in and holds 100 DN or more, and the second divides each frame by that ratio, smoothed over 48 px
+  (`ael.stack.frame_fields`). Nothing is added and no value moves from one place to another. A frame with fewer
+  than 50 such cells (the short exposures of the contacts) gets one scale instead, from its cells of 15 DN or
+  more; one with neither is left as it is, and the seams verdict then keeps what the frames disagreed by before
+  the match. The receipt says which frames went each way (`parameters.match_frames`). It takes twice the time and
+  is not available with two bands. A matched stack is not for measuring the sky or the outer corona: the match
+  follows the sky of each frame. The template uses it.
+- `inner_limit_core` (optional): the map of what is not corona, for the second verdict of the seams check (see
+  "Seams" below): the `inner_limit_core.npy` that `ael filters` wrote for an earlier stack of the same canvas.
+  Without it the map is made from the stack itself.
 - `limb_loss` (optional): the light that a frame's blurred limb takes, declared so that `ael coverage` and
   `ael stack` check the guard against it. `{"measured": [[distance_px, fraction lost], ...]}` from your frames,
   or `{"psf_sigma_px": sigma}` for a Gaussian blur (a lower bound). It changes no pixel.
 - `seams` (default `true`): follow the weights of the stack and say whether they change frames abruptly anywhere
   (see "Seams" below). `false` turns the check off; the verdict is then NOT JUDGED, which is not a pass.
-- `frame_mismatch` (default 0.02): the most that two frames disagree about the same pixel, as a fraction of the
-  light. The fold that the check predicts is this number times what the weights do. Measure it where two frames
-  both see clean corona; do not lower it to obtain a pass.
+- `frame_mismatch`: the most that two frames disagree about the same pixel, as a fraction of the light. The fold
+  that the check predicts is this number times what the weights do. The stack
+  measures it (`parameters.frame_mismatch`, and a line `frames: where they overlap they disagree by … %`): per cell
+  of 16 px between 1.15 and 2.5 solar radii, the gap between the 5th and the 95th percentile of the ratios of the
+  frames to the stack; then the median over the cells. The check uses that, and never less than 0.02, which is
+  what is assumed when nothing can be measured. Declare a value only if you measured it better; do not lower it
+  to obtain a pass.
 - `hot_pixels`: optional `{ "enabled": true, "dithered": true, "threshold": 6,
   "persistence": .8, "read_noise_dn": 3, "gain_e_per_dn": 1 }`. Only enable for
   at least three dithered frames. Signed persistent residuals are normalised by
@@ -148,7 +179,15 @@ seams: WARN · for frames that disagree by 2 % the weights make a fold of at mos
 PASS: go on. WARN: change the recipe as the message says and stack again, or go on and look at that place in the
 strongest filter layer. FAIL: do not filter that stack. NOT JUDGED (one frame, or the check turned off): not a
 pass. The stack is written in every case; the verdict does not stop the command, which exits with 0: read the
-`seams:` line or `parameters.seams.verdict` in the receipt.
+`seams:` lines or `parameters.seams.verdict` and `parameters.seams.corona.verdict` in the receipt.
+
+A second line, `seams, corona only:`, is the same verdict without what is not corona: the limb and its rim, the
+chromosphere, prominences and beads, as the inner limit finds them (`ael.zones.inner_zones`, on this stack or
+from `stack.inner_limit_core`). There the light does change from one frame to the next, a seam is not a fault of
+the weights alone, and the detail filters do not act. **The corona verdict is the one that decides whether to
+filter**; the first one stays as it was, and the lines it lists outside the corona are told to the user
+(`parameters.seams.corona`, gate `no_seam_in_the_corona`). Both verdicts are WARN at best when corona beside the
+Moon was filled (`"empty_pixels": "fill"`): the border of that patch is not followed.
 
 `ael seams` looks for the effect on any image or layer: it unrolls the surroundings of the Moon and measures the
 fold along the radius, arc by arc, all around. It judges a **change**: give it the same image from the previous

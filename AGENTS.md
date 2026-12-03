@@ -103,8 +103,12 @@ Each of these was learnt the hard way in this project; the skills give the detai
     percent that the detail filters draw as a fine line. Every frame, exposure, telescope or layer therefore enters
     and leaves through one continuous curve: no rule that counts frames ("where at least N are clean, use only
     those"), no cut at a distance, a brightness or a frame border. What is physically invalid (under the Moon,
-    saturated, without data) stays at zero. `ael stack` follows its own weights and prints a `seams:` verdict:
-    read it before filtering, and on WARN or FAIL change the weights and stack again; never move a threshold to
+    saturated, without data) stays at zero. It is the **share** of a frame that must change slowly, not only its
+    weight: with a ladder of exposures, a long one that comes in where only short ones were takes the pixel over
+    at once along any ramp of the weight. Keep the three settings of the stack template (`"handover": "gradual"`,
+    `"entry": "share"`, `"match_frames": true`). `ael stack` measures how much its frames disagree, follows its own
+    weights and prints two verdicts, `seams:` and `seams, corona only:`: read them before filtering — the corona
+    one decides whether to filter, and what only the first lists is told to the user — and on WARN or FAIL change the weights and stack again; never move a threshold to
     move the line, and never smooth or mask the filter layer over it. After a change of recipe, `ael seams
     --against <the same image from the previous version>` says which lines the change introduced along the limb,
     all around the Moon and not only where the last one was; alone it only lists candidates, because real

@@ -3,12 +3,14 @@
 *What a seam is, the check that `ael stack` makes by itself, the command that judges a change between two versions
 of an image, how to read both verdicts, what never to do, what was measured and what is not solved. Everything here was
 found on one image — the total solar eclipse of 12 August 2026, 440 px per solar radius, 76 frames during which the
-Moon moves 28.5 px — where the author marked every line by eye, version after version.*
+Moon moves 28.5 px — where the author marked every line by eye, version after version; and, for the recipe of the
+stack, on a second reduction of the same frames made from zero with this library alone.*
 
 ## The problem, in five sentences
 
-A stack is a weighted mean of frames that never agree exactly: on that image by a percent or two (sky,
-transparency, an exposure time, a black level, the light each frame loses beside its own limb). Where every frame
+A stack is a weighted mean of frames that never agree exactly: by a percent or two at best, and by 6 % on the
+frames of that eclipse before they were matched to one another (sky, transparency, an exposure time, a black
+level, the light each frame loses beside its own limb). Where every frame
 keeps its share of the weight, the disagreement is a smooth tint and nobody sees it. Where the shares change
 within a pixel or two along a curve, the stack keeps a **fold** along that curve: 0.2 to 0.7 % of the light on
 that image. The linear stack and the display base look clean. The detail filters equalise local contrast, so they
@@ -41,6 +43,25 @@ the seven places where they were measured. It did not end everything: see "What 
 
 ## What the library does
 
+Three settings of the stack recipe keep it from drawing these lines. The template has the three, and
+[`DEVELOP.md`](DEVELOP.md) says what each one does:
+
+- **`"handover": "gradual"`**. Along an isophote, an exposure gives way to the next shorter one across the whole of
+  its taper, not in its last tenth.
+- **`"entry": "share"`** (with `"limb_fade_px": 12`). Beside its own limb, at the border of its sensor and around
+  its burnt pixels, a frame comes in by its **share** of the pixel, not by its weight. A ramp of the weight is
+  enough only when every frame has about the same exposure. In a real totality there are bursts of 1/3200 s at
+  the contacts and exposures hundreds of times longer in between: a long one that comes in where only short ones
+  were weighs more than all of them together, so it takes the pixel over in a fraction of a pixel however long
+  the ramp is. By shares, each level of entry is split among the frames that have reached it in proportion to
+  their weights: a frame that comes in where the others are settled gets its level times the share it would
+  have, and where all the frames come in together the weights are the usual ones, those of the least noise.
+- **`"match_frames": true`**. The frames are first matched to the stack of all of them, at a scale of 48 px, so
+  that they have less to disagree about. A seam needs two things, and this takes away most of the other one, as
+  far as each frame has light enough to be measured.
+
+Then the library checks, and says:
+
 1. **`ael stack` follows its own weights** (`ael.seams.Provenance`). While stacking, with the very weights of the
    stack, it stacks a few *labels* instead of the pixels: each frame is given a brightness error — growing with
    time, one exposure against the others, at random — and the result is the picture the recipe would make of a
@@ -48,6 +69,10 @@ the seven places where they were measured. It did not end everything: see "What 
    brightness error this is exact: the relative error of the linear stack *is* that picture times the error (the
    tests check it on a real stack). The verdict is printed, returned and written to the receipt, with two maps to
    look at: `effective_frames.npy` (how many frames make each pixel) and `seams.png` (the predicted fold).
+   It is printed twice: for everything, and for the **corona only**, without the limb, the chromosphere, the
+   prominences and the beads that the inner limit finds (`ael.zones.inner_zones`). There the light does change
+   from one frame to the next, and the detail filters do not act. Before both, the stack says how much its frames
+   disagree, measured on them, and the verdict uses that figure whenever it is above the 2 % assumed.
 2. **`ael seams` looks for the effect** on any image or filter layer (`ael.seams.limb_folds`): it unrolls the
    surroundings of the Moon and measures the fold along the radius, arc by arc, all around and at every distance,
    so that a line is found wherever it is and not only where the last one was. **It judges a change, not an
@@ -93,7 +118,8 @@ the verdict. Farther than 1 px from any distance with a reference there is no th
 JUDGED.
 
 `ael seams` exits with 0 (PASS, WARN or CANDIDATES), 1 (FAIL) or 2 (NOT JUDGED). `ael stack` exits with 0 whenever
-it made the stack, whatever the verdict: read its `seams:` line, or `parameters.seams.verdict` in `receipt.json`.
+it made the stack, whatever the verdict: read its two `seams` lines, or `parameters.seams.verdict` and
+`parameters.seams.corona.verdict` in `receipt.json`.
 `limb_folds.png` is the fold across 1 px, unrolled: the angle runs from left (0°, the top of the image) to right,
 clockwise, and the distance from the limb grows downwards, from the first judged pixel to the last. Two keys of
 the stack recipe: `"frame_mismatch"` (0.02) and `"seams"` (`true`; `false` turns the check off — it costs one float32 map of
@@ -115,16 +141,37 @@ curve), where (px outside the limb and degrees around the Moon) and which label 
 
 - `"exposure 0.008 s"`: the frames of that exposure take over, or give way, within a pixel or two. It runs along
   an isophote, where that exposure nears saturation. **Cure:** `"handover": "gradual"`.
-- `"time"` or `"random 1"` close to the Moon: frames enter beside their own limb too abruptly. **Cure:** a wider
-  `"limb_fade_px"`. Never lower `moon_guard_px` below the declared limb loss to gain pixels.
-- `"time"` or `"random"` elsewhere: a frame ends or is masked along that curve (its border, a cloud or defect
-  mask). Look at `effective_frames.npy` there and feather what cuts it.
+- `"time"`, `"random 1"` or `"exposures … to … s"` close to the Moon, or along the border of the picture (a ladder
+  of more than eight exposures is tried in groups of neighbouring ones, and the label gives the range of the
+  group): frames come in too abruptly beside their own limb, or end at once at the edge of their sensor.
+  **Cure:** `"entry": "share"` with `"limb_fade_px": 12`. A wider `"limb_fade_px"` alone cures it only when every
+  frame has about the same exposure: on the frames of 2026, with ramps of 4, 12 and 24 px, the fold that the
+  weights predict 6.4 px from the limb, for frames 2 % apart, stayed at 1.29, 1.17 and 1.15 %. Never lower
+  `moon_guard_px` below the declared limb loss to gain pixels.
+- `"time"` or `"random"` elsewhere: a frame is masked along that curve (a cloud or defect mask). Look at
+  `effective_frames.npy` there and feather what cuts it.
 - `"effective frames"` (grain): the light may agree, but the noise changes abruptly, and a filter that normalises
   by the local noise draws that too.
 
-**`frame_mismatch`** is the most that two frames disagree about the same pixel, as a fraction of the light. 0.02
-is what the 2026 frames did. Measure yours where two frames both see clean corona (the ratio of the same pixels,
-well away from the Moon and from saturation) and declare it. Do not lower it to obtain a pass.
+**The two verdicts.** `seams:` judges every pixel that has weight. `seams, corona only:` leaves out what is not
+corona, and is the one that decides whether to filter, on two conditions: the lines that only the first lists are
+told to the user, and after `ael filters` the map is looked at (`inner_limit_map.png`), because corona coloured
+there as limb, prominence or bead was not judged. If the first fails and the second passes, every failing
+line is on the limb, a prominence or a bead: tell the user where, and go on. The map of what is not corona is made
+from the stack itself unless the recipe gives one (`"inner_limit_core"`: the `inner_limit_core.npy` that
+`ael filters` wrote for an earlier stack), and the verdict says which. A noisier stack marks more pixels as not
+corona, and what is marked is not judged: to compare two recipes give both the same map. A pass of the corona
+verdict vouches for the pixels that were judged and the patterns that were tried, no more. With
+`"empty_pixels": "fill"` both verdicts are WARN at best: the border of the filled patch is not followed, and it is
+the licence the user chose.
+
+**`frame_mismatch`** is the most that two frames disagree about the same pixel, as a fraction of the light. The
+stack measures it: in cells of 16 px between 1.15 and 2.5 solar radii, the gap between the 5th and the 95th
+percentile of the ratios of the frames to the stack, then the median over the cells. The verdict uses that
+figure and never less than 0.02, which is what is assumed when nothing can be measured. The frames of 2026,
+taken with the Sun 9° high, disagreed by 6.3 %; one scale per frame left 5.2 %, because most of it changes across
+the field; matched (`"match_frames": true`), 1.2 %. Declare a value only if you measured it better. Do not lower
+it to obtain a pass.
 
 ### Of `ael seams` (the effect: lines along the limb)
 
@@ -219,8 +266,34 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
 - **A synthetic ladder through `ael stack`** (76 frames, five exposures from 1/2000 to 1/8 s, the same geometry):
   with the default `"handover": "exposure"` the verdict is WARN: a connected line of pixels at 0.1 % or more,
   1400 px from end to end, with a peak of 0.24 %, on the isophote where 1/125 s nears saturation; with
-  `"gradual"` it is PASS, 0.08 %. The limb ramp makes no line in either. A ramp of
-  0.05 px, almost a cut, reads 0.35 % at 3 to 5 px from the limb.
+  `"gradual"` it is PASS, 0.08 %. The limb ramp makes no line in either — in that ladder 1/125 s burns out to
+  1.12 radii, so only two exposures four times apart meet beside the limb, which real frames do not do (see
+  above). A ramp of 0.05 px, almost a cut, reads 0.35 % at 3 to 5 px from the limb.
+- **From zero, on the real frames.** A smaller language model, shut in with this library and the 1,168 RAW files
+  of one telescope as they left the camera, and nothing else, calibrated, registered and stacked 67 frames of the
+  totality (15 exposures from 1/3200 to 10 s) following the guide as it then was, which gave only the ramp of the
+  weight. One run, six stacks, and `seams: FAIL` on all six: 58, 35, 34, 38, 44 and 44 lines. The first four also
+  carried a registration error of the model's own, which it found and corrected. The last two did not, and they
+  had what the guide then recommended: the ramp widened from 4 to 12 px, the taper started earlier. The model
+  said so in the first lines of its report. The synthetic ladder above had no long exposure coming in among short
+  ones; the scene with bursts was written for that.
+
+  The last recipe of that run, stacked again three ways, each judged with the same map of what is not corona
+  (8,161 pixels left out) and with what its frames were measured to disagree by:
+
+  | Recipe | The frames disagree by | `seams:` | `seams, corona only:` |
+  |---|---|---|---|
+  | By weight, as it was | 6.3 % | FAIL, 43 lines | FAIL, 32 lines, up to 4.8 % |
+  | `"entry": "share"` | 6.3 % | FAIL, 44 lines | WARN, 36 lines, up to 2.7 % |
+  | `"entry": "share"` and `"match_frames": true` | 1.2 % (the check uses 2 %) | WARN, 6 lines, all on one prominence | WARN, 0 lines |
+
+  No row is a PASS: the user of that run chose to fill 5,759 pixels beside the Moon, and the border of a fill is
+  not followed. In the third row 36 frames were matched by their field and 31, too faint, by one scale each.
+  With the 2 % that the check assumed before it measured, the share alone read 6 lines and none in the corona:
+  the measure is what showed that the frames had to be matched too. Against the stack by weight, the grain of
+  the third rises by 8, 18 and 11 % at 5–8, 8–12 and 12–18 px from the limb and by nothing from 18 px on (nothing
+  was measured closer than 5 px): where a long exposure is held back the short ones count for more. It takes 5.7
+  minutes instead of 2.6.
 - **This guide, read by a smaller model.** A smaller language model was given this library and nothing else, once
   for each of two cases. With the synthetic ladder and the default handover it read the WARN, set
   `"handover": "gradual"` in a new recipe, stacked again and got PASS. With three saved pictures (the previous
@@ -257,8 +330,8 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
   those layers for you.
 - **Short lines need a finer arc.** With the default 6° a line shorter than 30 px is diluted; with 2° the reading
   is noisier and the thresholds of the accepted arc rise with it.
-- **Judging a change needs another version.** For the first image of an eclipse there is none: the verdict of the
-  stack is then the only judge, and `ael seams` alone gives places to look at. A person's eye on the strongest
+- **Judging a change needs another version.** For the first image of an eclipse there is none: the verdicts of the
+  stack are then the only judges, and `ael seams` alone gives places to look at. A person's eye on the strongest
   filter layer is still the last check.
 - **The first pixels beside the disc.** Nothing is judged within 3 px of missing data: there the edge of the data
   makes a fold of its own in every detail filter, whatever the weights. On the 2026 image two recipes without
@@ -276,7 +349,35 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
   version in the report (`fold_new`, `fold_old`), not only the change.
 - **Few frames is not a seam.** Along one arc of that image only four frames see the corona beside the limb. The
   grain is coarser there, the map of effective frames shows it, and no weighting changes it.
-- **`frame_mismatch` is declared, not measured by the library**, and the change of grain has no threshold set by
-  eye: it only warns.
+- **The share costs grain where it holds a frame back**, 8 to 18 % between 5 and 18 px from the limb on the frames
+  of 2026 (nothing was measured closer), and the inner limit, which finds beads by the colour of single pixels,
+  then marks more corona as not corona there (2.7 % of it between 6 and 20 px from the limb and away from the
+  contact point, against 1.7 %). Look at `inner_limit_map.png`.
+- **What the frames disagree by is measured where they have light, and inside the same frames.** The 1.2 % left
+  after the match is the residue of the frames that could be measured, between 1.15 and 2.5 solar radii. The
+  bursts of the contacts are too faint there: they get one scale each, measured beside the limb where an error
+  of their black level counts for a percent or two, and nothing says how they disagree across the field. A frame
+  that cannot be matched at all keeps, for the verdict, what the frames disagreed by before the match.
+- **The lines that are not on corona are still in the stack.** The second verdict leaves them out because the
+  detail filters do not act there; the linear stack and the display base keep them.
+- **One eclipse, one telescope.** The three settings were measured on the frames of 2026 and on a synthetic scene.
+  The recipe of the template has not yet been tried again from zero by a smaller model, nor on a second eclipse.
+- **None of the three settings is a default,** `"entry": "share"` and `"match_frames"` do not work with two bands
+  (`band_sigma_px`, the recipe for clouds), and the share stops above 6 GiB of kept pixels.
+- **Not every frame can be matched.** The bursts of the contacts hold too little light where they overlap the
+  others (31 of the 67 frames of 2026): they are left as they are, and they are the frames that make the first
+  pixels beside the limb. The match divides: far from the Sun, where frames differ by their sky, it matches
+  levels and corrects nothing: the faint corona over that sky is scaled with it, so a matched stack is not for
+  measuring the sky, the extinction or the brightness of the outer corona. And it brings the frames to their
+  own stack: whether the brightness of the corona is kept at the scale of the match (48 px) was not measured
+  against anything outside the stack; on the 2026 frames the matched stack differs from the unmatched one by 0.4 %
+  or less in the median of every ring out to 400 px, and by up to 2.2 % in a sector.
+- **The first pixels of the data, also at the border of the picture.** Where the first frame begins, the second
+  one cannot come in gradually against anything. With frames of 6 % apart a fold of 0.3 % was measured 3 to 14 px
+  from the border of a synthetic picture, in bits shorter than 20 px at its corners.
+- **The map of what is not corona is made from the stack that is being judged**, unless the recipe gives one. A
+  noisier stack marks more of the corona, and what is marked is not judged.
+- **The connectors do not use `"entry": "share"` nor `"match_frames"` yet.**
+- The change of grain has no threshold set by eye: it only warns.
 - With two bands (`band_sigma_px`) the light is in the coarse band, so its weights are the ones followed.
   Pixels taken with `"empty_pixels": "fill"` are a patch made apart: the verdict says so and is never a clean PASS.

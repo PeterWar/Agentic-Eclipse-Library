@@ -9,6 +9,37 @@ filters draw as a fine line. On the 2026 image such a line came back in eight ve
 of the day changed which frames made the pixel; what removed it was a recipe without thresholds
 ([`docs/SEAMS.md`](docs/SEAMS.md)).
 
+- **Three settings of the stack for a ladder of exposures on real frames: each frame comes in by its share, the
+  frames are matched to one another, and the corona gets a verdict of its own.** A ramp on the weight of a frame
+  does not make its share continuous. With exposures from 1/3200 to 1/8 s that do not burn beside the limb, a
+  long frame that comes in where only short ones were takes the pixel over within a fraction of a pixel, however
+  long the ramp: on 67 frames of the totality of 2026 the fold that the weights predict 6.4 px from the limb, for
+  frames 2 % apart, was 1.29, 1.17 and 1.15 % with ramps of 4, 12 and 24 px. None of the three is a default:
+  - `stack.entry: "share"`: where some frame is coming in — beside its own limb, at the border of its sensor —
+    the share of each frame is decided once all are known (`ael.stack.entry_shares`): each level of entry is
+    split among the frames that have reached it, in proportion to their weights. A frame also steps back from
+    its own burnt pixels along `limb_fade_px`, in space. Where all the frames come in together the weights are
+    unchanged.
+  - `stack.match_frames: true`: a first pass measures every frame against the stack of all, in cells of 16 px,
+    and the stack is made with each frame divided by that ratio smoothed over 48 px (`ael.stack.frame_fields`).
+    A frame too faint for that gets one scale; one that cannot be measured at all is left as it is, and the
+    receipt names each. Twice the time. A matched stack is not for measuring the sky or the outer corona.
+  - The stack **measures** how much its frames disagree (`parameters.frame_mismatch`) and the check uses that
+    figure, never less than the 2 % assumed; and it prints a second verdict, `seams, corona only:`, without what
+    the inner limit finds not to be corona (`parameters.seams.corona`, gate `no_seam_in_the_corona`;
+    `stack.inner_limit_core` gives a fixed map). The corona verdict is the one that decides whether to filter;
+    the lines that only the first verdict lists are told to the user.
+
+  On those 67 frames, with one map of what is not corona and what the frames were measured to disagree by: by
+  weight, 6.3 % and 32 lines in the corona (FAIL); by shares, 6.3 % and 36 fainter ones (WARN); by shares with
+  the frames matched, 1.2 % and none. The last is still a WARN, because corona beside the Moon was filled there
+  and the border of a fill is not followed. The grain rises 8 to 18 % between 5 and 18 px from the limb. The
+  recipe by weight is the one that a smaller model, shut in with the library and the RAW files, had reached by
+  following the guide: six stacks, `seams: FAIL` on the six ([`docs/SEAMS.md`](docs/SEAMS.md), "What was
+  measured"). The template, the first-steps skill and the guide give `"entry": "share"`, `"limb_fade_px": 12`
+  and `"match_frames": true`. Neither works with two bands (`band_sigma_px`), and both connectors still stack as
+  before. Three tests more (`ael/_tests/test_seams.py`): the shares, the second verdict, and a totality with
+  bursts, a drifting sensor, a bright spot and frames 6 % apart, judged against the scene that made it.
 - `ael stack` follows its own weights (`ael.seams.Provenance`): with the very weights of the stack it stacks a
   label per frame (time, each exposure against the others, two random ones) and judges the fold of the result
   across 1 px. It prints `seams: PASS | WARN | FAIL | NOT JUDGED` with the lines found, where they are and what to
@@ -34,7 +65,8 @@ of the day changed which frames made the pixel; what removed it was a recipe wit
   saturation (WARN, 0.24 % for frames 2 % apart, on a synthetic ladder of five exposures; injected into the 2026
   stack, twice what the strongest filter shows on the side nobody marked). `"gradual"` removes it (0.08 %). The
   default is **not** changed in this version; `examples/stack_config_template.json` now sets `"gradual"`, which
-  both connectors already used. The library's limb ramp (`moon_guard_px` 2, `limb_fade_px` 4) makes no such line.
+  both connectors already used. In that ladder the limb ramp (`moon_guard_px` 2, `limb_fade_px` 4) makes no such
+  line; with exposures that do not burn beside the limb it does, and `"entry": "share"` is for that.
 - Limits, stated in the guide: the check sees per-frame brightness errors in the patterns it tries, not errors
   that vary inside a frame, nor anything done after the stack (a fusion of two telescopes, a mask, a layer made on
   an older stack). The thresholds come from one image. The two connectors do not show the verdict yet: it is in

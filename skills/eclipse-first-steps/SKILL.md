@@ -32,7 +32,7 @@ canvas after each meaningful stage. Cure each defect where it starts and regener
 For an explicit processing request, name the next action and begin the inventory. For a missing goal,
 use the short choices above; do not present the whole processing recipe as an assumed decision.
 
-**Ask for the base instant before you stack (since the next release after 1.5.0).** During totality the Moon
+**Ask for the base instant before you stack.** During totality the Moon
 crosses the Sun, so a picture shows the Moon of ONE instant: its disc, and the prominences and beads beside it.
 The corona comes from every frame. Ask the user which instant is the base of the picture: second contact, the
 middle of totality, third contact, or one frame. Do not choose for them. Then:
@@ -113,11 +113,14 @@ balance as channel ratios, no camera tone curve, no gamma, no export from a raw 
   every later step.
 - **Combine the exposure ladder** in linear light, weighting by exposure; a pixel is valid only where at least
   half a frame of real data supports it. Keep a map of valid pixels and one of coverage (frames per pixel).
-- **Let every frame come in and go out gradually.** Frames never agree exactly (sky, transparency, exposure
-  time), so where the stack swaps its frames within a pixel or two it keeps a fold that the detail filters draw
-  as a fine line. Never pick frames by counting them ("where at least N are clean, use only those") and never
-  cut a weight at a distance, a brightness or a frame border: use one continuous curve. What is under the Moon,
-  saturated or without data stays at zero.
+- **Let every frame come in and go out gradually: its share of the pixel, not only its weight.** Frames never
+  agree exactly (sky, transparency, exposure time), so where the stack swaps its frames within a pixel or two it
+  keeps a fold that the detail filters draw as a fine line. A ramp of the weight is not enough with a ladder of
+  exposures: a long exposure that comes in where only short ones were takes the pixel over at once, however long
+  the ramp. Keep the three settings of the template: `"handover": "gradual"`, `"entry": "share"` (with
+  `"limb_fade_px": 12`) and `"match_frames": true`. Never pick frames by counting them ("where at least N are
+  clean, use only those") and never cut a weight at a distance, a brightness or a frame border. What is under the
+  Moon, saturated or without data stays at zero.
 - **Check saturation exposure by exposure.** Short frames may retain the inner corona even when the
   displayed image looks white. Inspect the linear HDR and contribution weights before declaring lost data.
   If every exposure clips, mark it as missing; do not reconstruct it.
@@ -148,17 +151,32 @@ frames (`ael.stack.limb_loss_profile`), not from the default 2 px: set it where 
 the loss as `stack.limb_loss`, so that `ael coverage` and `ael stack` check it ("The limb margin" in
 `docs/DEVELOP.md`). A guard inside the loss leaves a groove that the detail filters draw as a line along the limb. Geometric coverage is distinct from saturation weights.
 
-**Before any filter, read the `seams:` lines that `ael stack` prints** (they are also in `receipt.json`, under
-`parameters.seams`). The stack follows its own weights and says whether they change frames abruptly anywhere:
+**Before any filter, read the `frames:` and `seams:` lines that `ael stack` prints** (they are also in
+`receipt.json`, under `parameters.frame_mismatch` and `parameters.seams`). The stack measures how much its frames
+disagree, follows its own weights and says whether they change frames abruptly anywhere. It prints two verdicts:
+`seams:` for everything, and `seams, corona only:` without the limb, the chromosphere, prominences and beads, where
+the light really changes from frame to frame and the detail filters do not act. **The corona verdict decides
+whether to filter**; the lines that only `seams:` lists are still in the stack, and the user must hear of them.
 
-| It says | Do this |
+Take the **first** row that fits:
+
+| `seams, corona only:` | Do this |
 |---|---|
-| `PASS` | Go on. |
-| `WARN` or `FAIL`, probe `exposure … s` | Set `"handover": "gradual"` in the stack recipe (the template has it) and stack again. |
-| `WARN` or `FAIL`, probe `time` or `random`, a few px outside the limb | Widen `limb_fade_px` (try 12) and stack again. Never lower `moon_guard_px` below the measured limb loss. |
-| `WARN` or `FAIL` elsewhere | A frame ends or is masked along that curve: open `effective_frames.npy` there and feather what cuts it. |
-| `FAIL` | Do not filter that stack. |
-| `NOT JUDGED` | It is not a pass: tell the user that seams were not checked. |
+| The line is missing, or says `NOT JUDGED` | It is not a pass. Use the `seams:` verdict in its place and tell the user that the corona was not judged apart. |
+| `FAIL` | **Do not filter that stack.** Check the recipe, in this order, change the first thing that is missing and stack again: `"entry": "share"` with `"limb_fade_px": 12`; `"handover": "gradual"`; `"match_frames": true` if the `frames:` line says more than 3 %. If the three are there and it still fails, stop: tell the user where each line is. Do not stack the same recipe again. |
+| `WARN` with one line or more | The same three settings, in the same order. If the three are there, go on, tell the user where each line is and look at those places in the strongest filter layer before you deliver. |
+| `WARN` with 0 lines | Corona beside the Moon was filled (`"empty_pixels": "fill"`): it is the licence the user chose, not a fault of the weights. Go on, keep the warning in your report and look at the first pixels beside the Moon in each filter layer. |
+| `PASS` | Go on. It vouches for the pixels that were judged and the patterns that were tried, no more: after `ael filters`, open `inner_limit_map.png` and check that no corona is coloured as limb, prominence or bead (what is coloured was not judged). |
+
+Whatever the row: the lines that `seams:` lists and the corona verdict does not are on the limb, a prominence or a
+bead — tell the user where. A line far from the Moon and from the border of the picture follows a mask you gave
+(a cloud, a defect): open `effective_frames.npy` there and feather that mask. If the `frames:` line still says more than 3 % with `"match_frames": true`, say so: the
+check has used that figure, and the receipt names the frames that could not be matched (`parameters.match_frames`).
+To compare two recipes, give both the same map of what is not corona (`"inner_limit_core"`). With clouds (two
+bands, `band_sigma_px`) `"entry": "share"` and `"match_frames"` are not available: stack without them and tell the
+user that the seams of that stack were judged with the old entry.
+
+Never lower `moon_guard_px` below the measured limb loss to gain pixels.
 
 Never cure such a line by moving the threshold that makes it, or by smoothing or masking the filter layer over it:
 the line moves and comes back.
@@ -180,7 +198,7 @@ arc that has, or leave those distances out with `--from-px` / `--reach-px` and s
 it has: it was judged, say that number with the verdict. Without `--against` the command only lists `CANDIDATES`: beside the limb, real
 structure (the chromosphere, a prominence, a star) reads like a seam, so **never cure a candidate before you have
 seen it move or vanish with the recipe**. A `WARN` is not a pass: show the place to the user. For the first image
-there is no previous version: the `seams:` verdict of the stack is then the only judge.
+there is no previous version: the two `seams` verdicts of the stack are then the only judge.
 
 **Then list every visible layer that you did not compute again from the new stack** (a finishing layer, a retouch,
 a layer from another program). Both versions have it, so the comparison above cannot see what it carries. Compute

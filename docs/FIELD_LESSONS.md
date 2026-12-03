@@ -395,6 +395,18 @@ The figures and the method are in [`SEAMS.md`](SEAMS.md). The lessons, for whoev
 - **Count nothing, cut nothing.** "Where at least N frames are clean, use only those" is a threshold that follows
   a curve. So is a ramp that starts abruptly, a mask without a feather, and a blend of two recipes across distance.
   One continuous curve per source; what is invalid stays at zero.
+- **A continuous weight is not a continuous share.** With bursts of 1/3200 s at the contacts and exposures up to
+  1/8 s that do not burn beside the limb, a long frame that comes in where only short ones were weighs hundreds of
+  times more than all of them: along any ramp of its weight it takes the pixel over in a fraction of a pixel.
+  Widening the ramp from 4 to 24 px left the fold where it was. Most of it went by deciding the share of each
+  frame once all are known (`"entry": "share"`), and the rest by matching the frames to one another first.
+- **Test the check on real frames before trusting what it lets through.** On real frames the stack failed its own
+  check in six attempts out of six, and no advice in the guide cured it: the synthetic ladder the check had been
+  tried on burned its long exposures beside the limb, so the case that fails was not in it. A smaller model, given
+  the library and the RAW files and nothing else, found it in an hour by doing the whole work.
+- **Frames disagree more than one thinks, and across the field.** With the Sun 9° high: 6 % between the 5th and
+  the 95th percentile, of which one scale per frame removes one point. Match them to the stack of all, at large
+  scale, before stacking (`"match_frames": true`); and measure what is left, do not assume it.
 - **Follow the weights, not the picture.** Stack a label per frame with the weights of the stack: the result is
   the picture the recipe makes of a perfectly smooth scene, and any line in it belongs to the recipe. It can be
   read before any filter runs, and it does not depend on where the last line was.
