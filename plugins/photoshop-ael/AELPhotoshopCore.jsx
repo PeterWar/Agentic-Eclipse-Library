@@ -61,6 +61,10 @@ var AELPhotoshop = AELPhotoshop || {};
         file.close();
     };
 
+    ns.isWindows = function () {
+        return File.fs === "Windows" || /^win/i.test($.os);
+    };
+
     ns.shellQuote = function (value) {
         return "'" + String(value).replace(/'/g, "'\\''") + "'";
     };
@@ -111,6 +115,38 @@ var AELPhotoshop = AELPhotoshop || {};
         return found;
     };
 
+    ns.windowsPythons = function () {
+        var home = $.getenv("USERPROFILE") || Folder("~").fsName;
+        var local = $.getenv("LOCALAPPDATA") || home + "/AppData/Local";
+        var paths = [ns.savedPython(), $.getenv("AEL_PYTHON")], i;
+        function subfolders(base, mask, exe) {
+            if (!base) return;
+            var dir = new Folder(base);
+            if (!dir.exists) return;
+            var entries = dir.getFiles(mask) || [];
+            for (var j = 0; j < entries.length; j++) {
+                if (entries[j] instanceof Folder) paths.push(entries[j].fsName + exe);
+            }
+        }
+        var entries = ($.getenv("PATH") || "").split(";");
+        for (i = 0; i < entries.length; i++) {
+            var directory = entries[i].replace(/^"|"$/g, "").replace(/\\/g, "/").replace(/\/+$/, "");
+            // Skip relative entries and the Windows Store aliases that may open a store window.
+            if (/^[A-Z]:\//i.test(directory) && !/\/WindowsApps$/i.test(directory)) {
+                paths.push(directory + "/python.exe");
+            }
+        }
+        subfolders(local + "/Programs/Python", "Python3*", "/python.exe");
+        subfolders(local + "/Python", "pythoncore-*", "/python.exe");
+        subfolders($.getenv("ProgramFiles"), "Python3*", "/python.exe");
+        if ($.getenv("SystemDrive")) subfolders($.getenv("SystemDrive") + "/", "Python3*", "/python.exe");
+        var venvs = [".venvs", ".virtualenvs", "venvs"];
+        for (i = 0; i < venvs.length; i++) subfolders(home + "/" + venvs[i], "*", "/Scripts/python.exe");
+        paths.push(home + "/.venv/Scripts/python.exe", home + "/venv/Scripts/python.exe",
+            home + "/miniconda3/python.exe", home + "/anaconda3/python.exe", home + "/miniforge3/python.exe");
+        return paths;
+    };
+
     // The script names no interpreter. A Python chosen in the dialog is the only candidate; otherwise, in this order:
     // the one that worked last time, AEL_PYTHON, python3 and python3.N (newest first) in /opt/homebrew/bin and
     // /usr/local/bin, virtual environments (~/.venvs/*, ~/.virtualenvs/*, ~/venvs/*, ~/venv, ~/.venv), pyenv, conda
@@ -119,6 +155,8 @@ var AELPhotoshop = AELPhotoshop || {};
         var home = Folder("~").fsName, candidates = [], i, j;
         if (selected) {
             candidates.push(selected);
+        } else if (ns.isWindows()) {
+            candidates = ns.windowsPythons();
         } else {
             candidates.push(ns.savedPython(), $.getenv("AEL_PYTHON"));
             candidates = candidates.concat(ns.versionedPythons("/opt/homebrew/bin"), ns.versionedPythons("/usr/local/bin"));
@@ -135,9 +173,12 @@ var AELPhotoshop = AELPhotoshop || {};
         }
         var answer = [], seen = {}, path;
         for (i = 0; i < candidates.length; i++) {
-            path = candidates[i] ? new File(candidates[i]).fsName : "";
-            if (path && !seen[path] && new File(path).exists) {
-                seen[path] = true;
+            if (!candidates[i]) continue;
+            var candidate = ns.isWindows() ? String(candidates[i]).replace(/^"|"$/g, "") : candidates[i];
+            path = new File(candidate).fsName;
+            var key = ns.isWindows() ? path.toLowerCase() : path;
+            if (path && !seen[key] && new File(path).exists) {
+                seen[key] = true;
                 answer.push(path);
             }
         }
@@ -154,16 +195,40 @@ var AELPhotoshop = AELPhotoshop || {};
         return "";
     };
 
+    // Only three absolute paths reach cmd. Photo names and the output folder travel in config.json.
+    ns.windowsCommand = function (python, helper, root, background) {
+        function quote(path) {
+            if (!/^[a-z]:\//i.test(path.replace(/\\/g, "/")) || /[\x22%!\r\n&|<>^]/.test(path)) {
+                throw new Error("Use local paths without shell metacharacters for Python, the connector and TEMP: " + path);
+            }
+            return '"' + path + '"';
+        }
+        if (!/\.exe$/i.test(python)) throw new Error("Set AEL_PYTHON to the full path of a Python executable.");
+        return 'cmd.exe /d /v:off /s /c "' + quote(python) + " -E -B " + quote(helper) +
+            (background ? " start " : " sync ") + quote(root) + '"';
+    };
+    ns.launchWindows = function (python, root, engine, background) {
+        var helper = new File(ns.pluginFolder.fsName + "/python/ael_windows.py");
+        if (!helper.exists) throw new Error("Missing launcher: " + helper.fsName);
+        ns.writeJSON(new File(root.fsName + "/engine.json"), engine);
+        return app.system(ns.windowsCommand(python, helper.fsName, root.fsName, background));
+    };
+
     ns.runPython = function (python, cfg, runRoot, aelFolder) {
         var config = new File(runRoot.fsName + "/config.json");
         var result = new File(runRoot.fsName + "/result.json");
         ns.writeJSON(config, cfg);
         var env = aelFolder ? new Folder(aelFolder).fsName : ns.defaultAELFolder();
-        var command = "/usr/bin/env " + ns.shellQuote("PYTHONDONTWRITEBYTECODE=1") + " " +
-            ns.shellQuote("PYTHONPATH=" + env) + " " + ns.shellQuote(python) + " " +
-            ns.shellQuote(ns.runner.fsName) + " " + ns.shellQuote(config.fsName) + " " +
-            ns.shellQuote(result.fsName);
-        var code = app.system(command);
+        var code;
+        if (ns.isWindows()) {
+            code = ns.launchWindows(python, runRoot, env, false);
+        } else {
+            var command = "/usr/bin/env " + ns.shellQuote("PYTHONDONTWRITEBYTECODE=1") + " " +
+                ns.shellQuote("PYTHONPATH=" + env) + " " + ns.shellQuote(python) + " " +
+                ns.shellQuote(ns.runner.fsName) + " " + ns.shellQuote(config.fsName) + " " +
+                ns.shellQuote(result.fsName);
+            code = app.system(command);
+        }
         if (!result.exists) throw new Error("Python returned no result (exit " + code + ")");
         var answer = ns.readJSON(result);
         if (!answer.ok) throw new Error(answer.message || ("AEL failed with exit " + code));
@@ -196,6 +261,10 @@ var AELPhotoshop = AELPhotoshop || {};
                 for (var j = 0; j < files.length; j++) if (files[j] instanceof File) files[j].remove();
                 root.remove();
             }
+        }
+        if (ns.isWindows()) {
+            throw new Error("Could not run Python 3.10+ with the required packages. Set AEL_PYTHON to the full " +
+                "path of python.exe and restart Photoshop. " + (errors.length ? errors.join(" | ") : "No Python found."));
         }
         throw new Error("No Python 3.10+ with AEL and its dependencies was found. Select the Python executable in the " +
             "dialog, or install the dependencies: python -m pip install numpy scipy opencv-python-headless pillow " +
@@ -528,11 +597,17 @@ var AELPhotoshop = AELPhotoshop || {};
         cfg.progress = runRoot.fsName + "/progress.json";
         cfg.cancel = runRoot.fsName + "/cancel";
         ns.writeJSON(config, cfg);
-        var command = "/usr/bin/env " + ns.shellQuote("PYTHONDONTWRITEBYTECODE=1") + " " +
-            ns.shellQuote("PYTHONPATH=" + ns.defaultAELFolder()) + " " + ns.shellQuote(python) + " " +
-            ns.shellQuote(ns.runner.fsName) + " " + ns.shellQuote(config.fsName) + " " + ns.shellQuote(result.fsName) +
-            " > " + ns.shellQuote(log.fsName) + " 2>&1 & echo $! > " + ns.shellQuote(pid.fsName);
-        app.system(command);
+        var windows = ns.isWindows(), alive = new File(runRoot.fsName + "/alive");
+        if (windows) {
+            var code = ns.launchWindows(python, runRoot, ns.defaultAELFolder(), true);
+            if (code && !result.exists) throw new Error("Could not launch Python (exit " + code + ")");
+        } else {
+            var command = "/usr/bin/env " + ns.shellQuote("PYTHONDONTWRITEBYTECODE=1") + " " +
+                ns.shellQuote("PYTHONPATH=" + ns.defaultAELFolder()) + " " + ns.shellQuote(python) + " " +
+                ns.shellQuote(ns.runner.fsName) + " " + ns.shellQuote(config.fsName) + " " + ns.shellQuote(result.fsName) +
+                " > " + ns.shellQuote(log.fsName) + " 2>&1 & echo $! > " + ns.shellQuote(pid.fsName);
+            app.system(command);
+        }
         var lastCheck = new Date().getTime(), processId = "", info = null, stopAsked = 0, stopSent = false;
         while (!result.exists) {
             $.sleep(400);
@@ -545,6 +620,18 @@ var AELPhotoshop = AELPhotoshop || {};
             if (onProgress.cancelled && !stopAsked) {
                 stopAsked = new Date().getTime();
                 ns.writeJSON(new File(cfg.cancel), {cancel: true});
+            }
+            if (windows) {
+                // A separate supervisor owns the worker and handles cancellation. Detect a lost supervisor
+                // even when a long AEL filter has no new progress message to send.
+                if (alive.exists && alive.modified) lastCheck = alive.modified.getTime();
+                if (!result.exists && new Date().getTime() - lastCheck > 90000) {
+                    ns.writeJSON(new File(cfg.cancel), {cancel: true});
+                    var lost = new Error("No response from Python for 90 s. Check " + runRoot.fsName);
+                    lost.keepRunFolder = true;
+                    throw lost;
+                }
+                continue;
             }
             if (!processId && pid.exists) {
                 pid.open("r");
@@ -570,6 +657,7 @@ var AELPhotoshop = AELPhotoshop || {};
         }
         $.sleep(200);
         var answer = ns.readJSON(result);
+        if (windows && stopAsked) throw ns.stoppedError(answer);
         if (!answer.ok) {
             if (stopAsked) throw ns.stoppedError(answer);
             var error = new Error(answer.message || "AEL failed");
@@ -692,12 +780,13 @@ var AELPhotoshop = AELPhotoshop || {};
             calibration: options.calibration || [], out: out.fsName, filters: choice.filters,
             opacities: choice.opacities};
         var oldDialogs = app.displayDialogs;
-        var result;
+        var result, keepRunFolder = false;
         try {
             result = ns.withProgress(function (update) {
                 return ns.runBackground(probe.selected_python, cfg, runRoot, update);
             });
         } catch (error) {
+            keepRunFolder = error.keepRunFolder;
             var log = new File(runRoot.fsName + "/python.log");
             if (log.exists) log.copy(new File(out.fsName + "/AEL error log.txt"));
             if (error.answer) ns.writeJSON(new File(out.fsName + "/AEL error.json"), error.answer);
@@ -705,7 +794,7 @@ var AELPhotoshop = AELPhotoshop || {};
             failure.stopped = error.stopped;
             throw failure;
         } finally {
-            ns.removeFolder(runRoot);
+            if (!keepRunFolder) ns.removeFolder(runRoot);
         }
         try {
             app.displayDialogs = DialogModes.NO;

@@ -10,7 +10,12 @@ https://github.com/PeterWar/Agentic-Eclipse-Library
 // default ones unless the advanced settings choose others. Every field and button says what it does when the pointer
 // rests on it, with the words of the PixInsight connector.
 var AELPhotoshopDialog = function () {
-    var RAW = /\.(cr2|cr3|nef|arw|dng|raf|orf|rw2)$/i;
+    var extensions = ["cr2", "cr3", "nef", "arw", "dng", "raf", "orf", "rw2"];
+    var RAW = new RegExp("\\.(" + extensions.join("|") + ")$", "i");
+    // Windows stringifies a Mac filter function and hides every file.
+    var rawFilter = AELPhotoshop.isWindows() ?
+        "RAW photos:*." + extensions.join(";*.") + ",All files:*.*" :
+        function (f) { return f instanceof Folder || RAW.test(f.name); };
     var win = new Window("dialog", "Agentic Eclipse Library");
     win.orientation = "column";
     win.alignChildren = "fill";
@@ -34,11 +39,13 @@ var AELPhotoshopDialog = function () {
         return {button: button, status: status, files: [], empty: empty};
     }
     function choose(target, prompt) {
-        var chosen = File.openDialog(prompt, function (f) { return f instanceof Folder || RAW.test(f.name); }, true);
+        var chosen = File.openDialog(prompt, rawFilter, true);
         if (!chosen) return;
         if (!(chosen instanceof Array)) chosen = [chosen];
         var keep = [], i;
-        for (i = 0; i < chosen.length; i++) if (RAW.test(chosen[i].name)) keep.push(chosen[i].fsName);
+        for (i = 0; i < chosen.length; i++) {
+            if (chosen[i] instanceof File && RAW.test(chosen[i].name)) keep.push(chosen[i].fsName);
+        }
         target.files = keep;
         target.status.text = keep.length ? keep.length + (keep.length === 1 ? " file" : " files") : target.empty;
     }

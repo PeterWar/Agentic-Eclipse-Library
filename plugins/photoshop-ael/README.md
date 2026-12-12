@@ -59,7 +59,14 @@ So far the engine has been tried on the totality photos of two eclipses, 2024 an
 
 ## Requirements
 
-- macOS with Adobe Photoshop 2026 (tested with 27.11.0).
+- Adobe Photoshop on macOS, or the experimental Windows connector. Keep the entire extracted folder together.
+- On Windows, the three **Choose…** buttons use the native RAW file list. If the folder appears empty,
+  try **All files**. The connector checks the extensions again after selection.
+- The Windows connector checks the last working Python, `AEL_PYTHON`, the system path, common Python
+  installations and virtual environments. To use the same interpreter as PixInsight, set `AEL_PYTHON`
+  to the full path of its `python.exe` and restart Photoshop. Use local paths without shell metacharacters
+  such as `%`, `!` or `&` for Python, the connector and the temporary directory.
+  Photo names and the RAW workflow's output folder are passed in JSON.
 - Python 3.10 or later with these packages, installed once from the Terminal:
 
 ```bash
@@ -67,7 +74,7 @@ python3 -m pip install numpy scipy opencv-python-headless pillow tifffile imagei
 ```
 
   `exifread` is optional: without it, AEL cannot name the camera or read fractions of a second in the capture times.
-- The connector finds Python by itself: the Python that worked last time, `AEL_PYTHON`, `python3` and `python3.N` in `/opt/homebrew/bin` and `/usr/local/bin`, virtual environments in `~/.venvs`, `~/.virtualenvs`, `~/venvs`, `~/venv` and `~/.venv`, pyenv, conda, and `/usr/bin/python3`. The first one that runs AEL and has the packages above is used. If none does, the message lists every Python tried and why it failed. No external program is needed: exposure, ISO and capture time come from LibRaw (rawpy) and the EXIF.
+- On macOS the connector finds Python by itself: the Python that worked last time, `AEL_PYTHON`, `python3` and `python3.N` in `/opt/homebrew/bin` and `/usr/local/bin`, virtual environments in `~/.venvs`, `~/.virtualenvs`, `~/venvs`, `~/venv` and `~/.venv`, pyenv, conda, and `/usr/bin/python3`. The first one that runs AEL and has the packages above is used. If none does, the message lists every Python tried and why it failed. No external program is needed: exposure, ISO and capture time come from LibRaw (rawpy) and the EXIF.
 - Memory: a run keeps one photo at a time, plus the stack. With 24–42 megapixel cameras, plan for 8–16 GB of free memory and 1–3 minutes per 10 photos.
 
 ## Folder
@@ -81,7 +88,8 @@ Keep `AELPhotoshop.jsx`, `AELPhotoshopCore.jsx`, `AELPhotoshopDialog.jsx`, `pyth
 
 ## Limitations
 
-- Tested on macOS only. Windows is untested.
+- Native host tests used macOS. The Windows file filters and launcher were tested in simulation.
+  A run in Photoshop on Windows still needs confirmation.
 - Tried on two eclipses so far (see above).
 - One camera and one ISO per run. Each photo is placed by a shift and a turn of the field: optical distortion, which changes as the image drifts across the sensor, is not corrected.
 - Without darks, hot pixels stay in the stack, unless the photos of an exposure sit at least 3 px apart on the sensor (see **Dust and hot pixels**).
