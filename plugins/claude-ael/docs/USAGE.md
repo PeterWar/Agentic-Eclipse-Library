@@ -34,7 +34,7 @@ Before installing, tell the user what will be downloaded and from where, and wai
   frames, and `photoshop` adds psd-tools ≥ 1.18 for layered Photoshop files.
 
 ```
-PYTHON -m pip install "agentic-eclipse-library[raw,photoshop] @ https://github.com/PeterWar/Agentic-Eclipse-Library/releases/download/v1.6.0/agentic_eclipse_library-1.6.0-py3-none-any.whl#sha256=23b3be74814b012e7d4ae4e30be082b8da6815f320aa360b78ea860f1773cfbc"
+PYTHON -m pip install "agentic-eclipse-library[raw,photoshop] @ https://github.com/PeterWar/Agentic-Eclipse-Library/releases/download/v1.6.0/agentic_eclipse_library-1.6.0-py3-none-any.whl#sha256=cd097f7e1ede89b74e3c7ef3fc7508b3ba061d3e2038f7b37214f9d8e906e736"
 ```
 
 Choose only the extras needed; with none, the requirement starts `agentic-eclipse-library @`. Run the command
