@@ -1006,6 +1006,29 @@ def stack_review(receipt):
     message = ("One photo. No change of frames to test." if single else
                f"Seams in the corona: {verdict} ({corona.get('lines_found', 0)} lines). "
                f"Whole field: {seams['verdict']} ({seams['lines_found']} lines).")
+    if stop:
+        # The total can include warnings and different probes at the same place. Only the strongest
+        # twelve entries are stored for the corona, so never present a partial list as a full count.
+        if not receipt["gates"].get("one_moon_radius"):
+            message += " The stack did not verify a shared lunar radius."
+        if suspect:
+            message += " Long-exposure seam risk near the limb."
+        if not single and verdict == "FAIL":
+            lines = corona.get("worst", [])
+            failed = [line for line in lines if line.get("level") == "FAIL"]
+            message += " The stack weights predict a seam before filtering."
+            if failed:
+                warnings = sum(line.get("level") == "WARN" for line in lines)
+                if len(failed) + warnings == corona.get("lines_found"):
+                    message += f" Corona detections: {len(failed)} FAIL, {warnings} WARN."
+                peak = failed[0]
+                message += f" Strongest failing probe: {peak.get('probe', 'unknown')}."
+                if "outside_limb_px" in peak and "around_moon_deg" in peak:
+                    message += (f" Peak {peak['outside_limb_px']} px outside the limb, "
+                                f"{peak['around_moon_deg']} degrees clockwise from the top.")
+            message += " Check stack_review.corona.worst in the receipt."
+        elif not single and verdict == "NOT JUDGED":
+            message += " No usable corona verdict. Check the stack receipt."
     message += f" Missing pixels near the Moon: {empty}. Outside common coverage: {border}."
     if empty:
         message += (" An uneven dark edge can be missing data. Check the shortest exposures, saturation, "

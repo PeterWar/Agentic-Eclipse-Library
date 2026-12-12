@@ -48,6 +48,14 @@ def main():
         seams["corona"] = dict(verdict=value)
         review=stack_review(rec)
         assert review["stop"] is stop and "43" in review["message"]
+    peak = dict(level="FAIL", probe="time", outside_limb_px=4.5, around_moon_deg=92.5)
+    seams["corona"] = dict(verdict="FAIL", lines_found=8, worst=[peak] + [dict(level="WARN")]*7)
+    report = stack_review(rec)
+    assert report["stop"] and "1 FAIL, 7 WARN" in report["message"]
+    assert "time" in report["message"] and "4.5 px" in report["message"] and "92.5 degrees" in report["message"]
+    seams["corona"]["lines_found"] = 25
+    report = stack_review(rec)
+    assert report["stop"] and "1 FAIL, 7 WARN" not in report["message"]
     del seams["corona"]
     assert stack_review(rec)["stop"]
     seams["corona"] = dict(verdict="PASS")
