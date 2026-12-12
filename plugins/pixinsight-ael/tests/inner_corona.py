@@ -53,6 +53,11 @@ def main():
     report = stack_review(rec)
     assert report["stop"] and "1 FAIL, 7 WARN" in report["message"]
     assert "time" in report["message"] and "4.5 px" in report["message"] and "92.5 degrees" in report["message"]
+    peak["at_xy"] = [798, 33]
+    params["canvas_shape"] = [600, 800]
+    report = stack_review(rec)
+    assert report["stop"] and "(798, 33)" in report["message"]
+    assert "800 x 600" in report["message"] and "nearest image edge 1 px" in report["message"]
     seams["corona"]["lines_found"] = 25
     report = stack_review(rec)
     assert report["stop"] and "1 FAIL, 7 WARN" not in report["message"]

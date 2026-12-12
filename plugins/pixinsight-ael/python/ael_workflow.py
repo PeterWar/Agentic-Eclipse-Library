@@ -1026,6 +1026,15 @@ def stack_review(receipt):
                 if "outside_limb_px" in peak and "around_moon_deg" in peak:
                     message += (f" Peak {peak['outside_limb_px']} px outside the limb, "
                                 f"{peak['around_moon_deg']} degrees clockwise from the top.")
+                xy = peak.get("at_xy")
+                if xy is not None:
+                    x, y = xy
+                    message += f" Peak pixel ({x}, {y}), counting from (0, 0) at top left."
+                    shape = params.get("canvas_shape")
+                    if shape:
+                        h, w = shape
+                        margin = min(x, w - 1 - x, y, h - 1 - y)
+                        message += f" Image {w} x {h}, nearest image edge {margin} px away."
             message += " Check stack_review.corona.worst in the receipt."
         elif not single and verdict == "NOT JUDGED":
             message += " No usable corona verdict. Check the stack receipt."

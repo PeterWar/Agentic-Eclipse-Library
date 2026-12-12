@@ -32,7 +32,7 @@ NEEDED = ("numpy", "scipy", "cv2", "tifffile", "PIL", "PIL.ImageCms", "imageio",
 # the frame from drawing rings, and the stack's map of dust and per-exposure hot pixels, which the RAW engine uses
 # (1.4.1). The PixInsight connector refuses an older AEL with the same floor.
 # Shared entry, frame matching and the corona verdict are required.
-MINIMUM_AEL = (1, 6, 0)
+MINIMUM_AEL = (1, 6, 1)
 
 
 def version_tuple(text) -> tuple:

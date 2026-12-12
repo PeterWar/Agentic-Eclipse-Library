@@ -1,5 +1,14 @@
 # Adobe Photoshop connector for Agentic Eclipse Library
 
+## Sensor edges in AEL 1.6.1
+
+Extract the complete package into a new folder. The bundled engine keeps an exposure's
+share steady where interpolation has fewer neighbours at the sensor edge. The noise
+there can still differ. The checks for missing or damaged samples and the stop on a
+failed corona seam check remain active. When the receipt gives a peak pixel, the
+message includes its coordinates and the distance to the nearest image edge. This
+location alone cannot identify the cause. See the [stacking guide](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.6.1/docs/SEAMS.md).
+
 ## Inner corona in AEL 1.6.0
 
 Use the bundled engine. Choose the shortest exposures as well as the long ones.

@@ -174,7 +174,7 @@ need to publish your photos to contribute.
   codex plugin add agentic-eclipse-library@pere-guerra-eclipse
   ```
   Python and its dependencies are checked separately. The plugin runs locally and includes the maintained
-  AEL 1.6.0 engine. See the guide for desktop-app installation and supported workflows.
+  AEL 1.6.1 engine. See the guide for desktop-app installation and supported workflows.
 - **Other agents:** point the agent at [`AGENTS.md`](AGENTS.md). Each skill is a plain `SKILL.md` with
   `references/` and `scripts/`.
 - Most text is in Catalan. Current models read and translate it without trouble; ask your agent to answer in your
@@ -233,6 +233,13 @@ repository").
 
 [MIT](LICENSE) © 2026 Pere Guerra Serra. You may use, copy, modify and redistribute this work freely, including
 commercially; the licence only asks you to keep the copyright and permission notices with copies of the work.
+
+## What is new in 1.6.1
+
+The [PixInsight and Photoshop packages](https://github.com/PeterWar/Agentic-Eclipse-Library/releases/tag/v1.6.1)
+adjust the weights of partially sampled sensor edges in shared-field RAW stacks. Missing
+samples stay excluded. Noise can still vary at the edge. A failed corona check still stops
+filtering and gives the peak pixel when recorded. See the [method and limits](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.6.1/docs/SEAMS.md#shared-sensor-edges-in-161).
 
 ## What is new in 1.6.0
 

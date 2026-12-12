@@ -26,7 +26,7 @@ CREDIT = ("Processed with Agentic Eclipse Library by Pere Guerra — "
 # the frame from drawing rings, and the stack's map of dust and per-exposure hot pixels, which the RAW engine uses
 # (1.4.1).
 # Shared entry, frame matching and the corona verdict are required.
-MINIMUM_AEL = (1, 6, 0)
+MINIMUM_AEL = (1, 6, 1)
 
 
 def version_tuple(text) -> tuple:

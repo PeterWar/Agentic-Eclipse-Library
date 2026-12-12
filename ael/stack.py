@@ -394,6 +394,21 @@ def resample_frame(value, ratio, pattern, x, y, *, hot=None, taper_start=.8):
     Geometric support is independent of the saturation taper. Saturation and hot
     pixels are excluded before interpolation; the taper never enters its numerator.
     """
+    return _resample_frame(value, ratio, pattern, x, y, hot, taper_start, None)[:4]
+
+
+def _resample_frame(value, ratio, pattern, x, y, hot, taper_start, common):
+    """Also return the valid fraction of available samples at shared sensor edges.
+
+    Keep absolute support for admission and for the support map. Only the final
+    shared-field weights need a separate fraction. Store it on the perimeter to
+    avoid allocating additional full-size colour planes for large RAW files.
+    """
+    if common is not None:
+        h, w = value.shape[:2]
+        step = 1 if pattern is None else 2
+        edge = np.flatnonzero(common & ((x < step-1) | (x > w-step) | (y < step-1) | (y > h-step)))
+        fractions = np.zeros((3, edge.size), np.float32)
     if pattern is None:
         planes = [(k, value[..., k], ratio[..., k], 0, 0, 1) for k in range(3)]
     else:
@@ -415,6 +430,12 @@ def resample_frame(value, ratio, pattern, x, y, *, hot=None, taper_start=.8):
         dens[c] += den; counts[c] += 1
         footprint = _remap(np.ones_like(a), xx, yy)
         geometric = np.minimum(geometric, footprint)
+        if common is not None:
+            # The denominator includes defective and saturated neighbours inside
+            # the sensor. Normalise each phase before averaging the two greens.
+            available = footprint.flat[edge]
+            fractions[c] += np.divide(den.flat[edge], available, out=np.zeros_like(available),
+                                      where=available > 0)
         ratio_good = finite if hot is None else finite & ~hot[i]
         ratio_support = _remap(ratio_good, xx, yy)
         rr = _remap(np.where(ratio_good, np.maximum(r, 0), 0), xx, yy) / np.maximum(ratio_support, 1e-12)
@@ -422,7 +443,11 @@ def resample_frame(value, ratio, pattern, x, y, *, hot=None, taper_start=.8):
     support = np.minimum.reduce([d/n for d, n in zip(dens, counts)])
     result = np.stack([n/np.maximum(d, 1e-12) for n, d in zip(nums, dens)], axis=-1)
     taper = 1 - smoothstep(maximum, taper_start, 1)
-    return result, support, geometric, taper
+    relative = None
+    if common is not None:
+        fractions /= np.asarray(counts, np.float32)[:, None]
+        relative = (edge, fractions.min(axis=0))
+    return result, support, geometric, taper, relative
 
 
 # The base instant. During the totality the Moon crosses the Sun, so a picture shows the Moon of ONE instant: its disc,
@@ -1165,8 +1190,10 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
         value, ratio, pat = _prepare(f, base)
         xx = (matrix[0,0]*x+matrix[0,1]*y+matrix[0,2]).astype(np.float32)
         yy = (matrix[1,0]*x+matrix[1,1]*y+matrix[1,2]).astype(np.float32)
-        rgb, support, footprint, taper = resample_frame(value, ratio, pat, xx, yy, hot=hot,
-                                                       taper_start=taper_start)
+        # Gain calibration keeps the original absolute support. The change in
+        # edge weights must not propagate into the interior via a fitted field.
+        rgb, support, footprint, taper, relative = _resample_frame(
+            value, ratio, pat, xx, yy, hot, taper_start, None if _probe else common)
         if _fields is not None:
             rgb = rgb/cv2.resize(_fields['fields'][index], (w, h), interpolation=cv2.INTER_LINEAR)[..., None]
         d = np.hypot(x-float(centres[index][0]), y-float(centres[index][1]))-float(radii[index])
@@ -1194,7 +1221,13 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
                 taper = taper*smoothstep(cv2.distanceTransform((~burnt).astype(np.uint8), cv2.DIST_L2, 5), 0, fade)
             ramp = smoothstep(d, guard, guard+fade)          # from the limb alone: the edges are dealt with apart
             if common is not None:
-                wt = np.where((support >= .5) & (ramp > 0) & common, support*taper, 0).astype(np.float32)
+                wt = support*taper
+                if relative is not None:
+                    edge, fraction = relative
+                    wt.flat[edge] = fraction*taper.flat[edge]
+                # A partially observed sample still has to meet the original
+                # absolute support requirement before it can carry any weight.
+                wt[~((support >= .5) & (ramp > 0) & common)] = 0
             else:
                 wt = np.where((support >= .5) & (footprint >= .5) & (ramp > 0), support*taper, 0).astype(np.float32)
             del burnt
@@ -1243,6 +1276,10 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
         denominator += fine_weight
         frame_reports.append(dict(observed_pixels=int((support>=.5).sum()), weighted_pixels=weighted_pixels))
     entry_report = dict(method=entry, **border_report)
+    if common is not None and not _probe:
+        entry_report.update(edge_weight='valid fraction of available support per plane',
+                            edge_limit='Partial interpolation footprints can have higher noise. '
+                                       'Absolute support still determines admission and frame matching.')
     if coming is not None:
         at = coming['where']
         exposure = np.array([float(f['exposure_s']) for f in frames], np.float64)[:, None]
@@ -1479,7 +1516,7 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
                        empty_pixels_found=found, filled_from_frames_beside_their_limb=int(filled.sum()),
                        empty_pixels_left=int(empty.sum()))
     receipt = io.write_receipt(out/'receipt.json', product='linear stack', inputs=inputs, outputs=files,
-        parameters=dict(recipe=cfg, canvas=canvas, origin_reference_xy=origin, frames=frame_reports,
+        parameters=dict(recipe=cfg, canvas=canvas, canvas_shape=[h, w], origin_reference_xy=origin, frames=frame_reports,
                         base_instant=base_report, moon_radius=moon_radius, limb_margin=margin, entry=entry_report,
                         frame_mismatch=mismatch_report, match_frames=match_report, seams=seam_report,
                         hot_pixels_per_plane=[] if hot is None else [int(a.sum()) for a in hot],

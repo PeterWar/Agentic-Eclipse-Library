@@ -1,5 +1,14 @@
 # PixInsight bridge for Agentic Eclipse Library
 
+## Sensor edges in AEL 1.6.1
+
+Extract the complete package into a new folder. The bundled engine keeps an exposure's
+share steady where interpolation has fewer neighbours at the sensor edge. The noise
+there can still differ. The checks for missing or damaged samples and the stop on a
+failed corona seam check remain active. When the receipt gives a peak pixel, the
+message includes its coordinates and the distance to the nearest image edge. This
+location alone cannot identify the cause. See the [stacking guide](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.6.1/docs/SEAMS.md).
+
 ## Inner corona in AEL 1.6.0
 
 Use the bundled engine. Choose the shortest exposures as well as the long ones.
@@ -23,7 +32,7 @@ MIT License, Copyright © 2026 Pere Guerra Serra (see `LICENSE`). The connector 
 
 - PixInsight 1.9.4 or later.
 - Python 3.10 or later with AEL's dependencies: `python -m pip install numpy scipy opencv-python-headless pillow tifffile imageio rawpy exifread` (on Windows, in the Command Prompt: `py -m pip install --upgrade …` with the same names; `python3` there is often the Microsoft Store's invitation to install Python, and installs nothing). AEL itself is not on PyPI. `rawpy` reads the RAW photos; `exifread` is optional: without it, AEL cannot name the camera or read fractions of a second in the capture times. No external program is needed.
-- **AEL 1.6.0 or later.** The package built by `tools/build_package.py` carries it under `runtime/ael` and the connector uses it with no setting at all. In a source checkout the repository root, which holds `ael/`, is used the same way. An older AEL, or one whose version cannot be read, is refused before anything is processed: 1.4.1 has the NRGF that does not draw rings where the frame cuts the annuli and the stack's dust map; 1.4.0 measures the geometry on the image, which the dialog uses, since it asks for no geometry; 1.3.6 has the soft-log and MGN corrections that the structure image and the filter layers depend on, and 1.3.5 the edge-aware WOW and the layer names per family.
+- **AEL 1.6.1 or later.** The package built by `tools/build_package.py` carries it under `runtime/ael` and the connector uses it with no setting at all. In a source checkout the repository root, which holds `ael/`, is used the same way. An older AEL, or one whose version cannot be read, is refused before anything is processed: 1.4.1 has the NRGF that does not draw rings where the frame cuts the annuli and the stack's dust map; 1.4.0 measures the geometry on the image, which the dialog uses, since it asks for no geometry; 1.3.6 has the soft-log and MGN corrections that the structure image and the filter layers depend on, and 1.3.5 the edge-aware WOW and the layer names per family.
 
 ### Finding Python
 
