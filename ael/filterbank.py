@@ -535,7 +535,7 @@ def larson_sekanina_layer(luminance,valid,geometry,delta_deg,*,exclude=None,limb
         if exclude.shape!=m.shape: raise ValueError('exclude does not match the canvas')
         excluded=int((m & exclude).sum()); m=m & ~exclude
     if not m.any(): raise ValueError('no positive observed luminance left for the Larson–Sekanina layer')
-    ls,info=F.larson_sekanina(np.log(np.where(m,a,1)),m,geometry,delta_deg)
+    ls,info=F.larson_sekanina(np.log(np.where(m,a/np.median(a[m]),1)),m,geometry,delta_deg)
     ok=np.isfinite(ls)
     if not ok.any(): raise ValueError('no pixel has both partners at ±Δθ inside the data')
     rs=geometry.rsun_map()
@@ -571,7 +571,7 @@ def swap_layer(luminance,valid,geometry):
                            below_0_5=float((u[good]<.5).mean()),above_2_0=float((u[good]>2.).mean()))
 
 
-def make_filter(name,luminance,valid,geometry,*,upsilon_curve=None,achf_display='rings',nafe_sigma=None,exclude=None,
+def make_filter(name,luminance,valid,geometry,*,nrgf_sky_sigma=None,upsilon_curve=None,achf_display='rings',nafe_sigma=None,exclude=None,
                 edges='unbiased',_raw=False):
     """Return (display layer in [0,1], blend mode, effective parameters).
 
@@ -625,6 +625,13 @@ def make_filter(name,luminance,valid,geometry,*,upsilon_curve=None,achf_display=
         if _raw: return q,'multiply',dict(kind='signed detail in units of the local spread',**finfo)
         result,info=display_detail(q,np.isfinite(q))
         return result,'multiply',dict(**finfo,**info,input='L')
+    if name=='nrgf' and nrgf_sky_sigma is not None:
+        from .radial import coverage_nrgf
+        q=coverage_nrgf(a,m,geometry,sky_sigma=nrgf_sky_sigma)
+        meta=dict(input='L',partial_annuli='coverage',sky_sigma=nrgf_sky_sigma,experimental=True)
+        if _raw: return q,'multiply',meta
+        result,info=display_detail(q,np.isfinite(q))
+        return result,'multiply',dict(**info,**meta)
     if name in ('nrgf','nrgf_log'):
         q=F.nrgf(np.log(np.maximum(a,1e-30)) if name=='nrgf_log' else a,m,geometry,
                  bin_px=2,min_count=12,smooth_bins=0,partial_annuli='chain')
@@ -671,7 +678,7 @@ def make_filter(name,luminance,valid,geometry,*,upsilon_curve=None,achf_display=
                                 display='E itself, in [0, 1]; the paper blends (1 - w)·gamma + w·E with w ≈ 0.2; in '
                                         'Overlay the layer opacity plays a role like w')
     elif name=='wow':
-        residual,info=radial_log_residual(a,m,geometry)       # the same with either `edges` (see wow_measured)
+        residual,info=radial_log_residual(a/np.median(a[m]),m,geometry)  # log of a constant is exactly zero
         q,winfo=wow_measured(residual,m,geometry)
         if _raw: return q,'overlay',dict(kind='signed detail',**info,**winfo)
         rs=geometry.rsun_map()

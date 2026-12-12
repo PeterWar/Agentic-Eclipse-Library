@@ -170,7 +170,7 @@ the licence the user chose.
 
 **The `moon:` line** comes before both verdicts when the frames were given Moon radii more than 1 px apart. The
 Moon has one size during a totality; a frame with a smaller radius (a long exposure, whose limb is overexposed)
-is taken to show corona where it shows its own Moon. Give every frame the radius of the shortest exposures and
+is taken to show corona where it shows its own Moon. Use one radius from the shortest exposures in reference coordinates (convert to native pixels per frame) and
 stack again: no verdict of that stack is a pass. In the same way, a line that only `seams:` lists, within a few
 pixels of the limb and shown by a long exposure, is not a prominence: that exposure is burnt there, or under its
 own Moon.
@@ -302,14 +302,13 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
   With the 2 % that the check assumed before it measured, the share alone read 6 lines and none in the corona:
   the measure is what showed that the frames had to be matched too. Against the stack by weight, the grain of
   the third rises by 8, 18 and 11 % at 5–8, 8–12 and 12–18 px from the limb and by nothing from 18 px on (nothing
-  was measured closer than 5 px): where a long exposure is held back the short ones count for more. It takes 5.7
-  minutes instead of 2.6.
+  was measured closer than 5 px): where a long exposure is held back the short ones count for more. An earlier run took 5.7 minutes instead of 2.6.
 - **From zero a second time, with the three settings.** The same model, shut in again with the library as it then
   was and the same RAW files, followed the template: `"handover": "gradual"`, `"entry": "share"`,
   `"match_frames": true`, on a canvas that holds every frame (`"canvas": "union"`). Its stack: `seams: FAIL` with
   19 lines, `seams, corona only: WARN` with 6. It said so in its report and went on, as the guide then told it
   to. Two causes, neither of them in the first run:
-  - **The six lines ran along the four borders of the picture**, 4,600 to 6,950 px long. The frames had drifted
+  - **The six lines ran along the four borders of the picture**, with bounding-box diagonals up to 8,374 px. The frames had drifted
     18 px one way and 21 px the other, so their sensors ended a few pixels apart. The bursts of the contacts
     reached farthest, and a long exposure ended two to four pixels behind them. The level of a frame was its ramp
     as a fraction of the ramp of the frame farthest in; near the border of the data both are small, and their ratio
@@ -328,13 +327,13 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
 
   With both corrected, that recipe gives `seams: WARN` with 3 lines (two on one prominence, one 8 px from the
   limb) and `seams, corona only: WARN` with 0 lines: the warning that is left is the fill.
-- **From zero a third time, with the library as it is now.** The same model, shut in again with the same RAW
+- **From zero a third time, with the revised prototype.** The same model, shut in again with the same RAW
   files, gave every frame one Moon radius (453.2 px), kept the three settings of the template and stacked once:
   `seams: WARN` with 4 lines (three on one prominence, one 11 px from the limb) and `seams, corona only: WARN`
   with 0 lines; 482,056 pixels at the border of the picture left without data. Its report says each of those
   things. The same recipe by weight and without matching the frames, judged with the map of its own filters,
   has 487 lines in the corona. One run of one model on one eclipse: an indication, not a proof. It took a guard
-  of 8 px from the loss of light it measured beside the limb, so the band it filled is 8 px wide, and in the
+  of 8 px from the loss of light it measured beside the limb, with a visible band about 6 to 8 px wide, and in the
   strongest filter layer that band shows as a smoother strip along the limb, from 190° to 50°. It is the licence
   the user asked for and both the stack and the report declare it; no check follows its border.
 - **This guide, read by a smaller model.** A smaller language model was given this library and nothing else, once
@@ -407,7 +406,7 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
   scene, and tried from zero three times by the same smaller model: only the third run left no line in the
   corona. Nothing was tried on a second eclipse.
 - **The fill is not followed, and it shows.** With `"empty_pixels": "fill"` the band beside the Moon is made of
-  frames within the guard of their own limb. It is as wide as the guard asks (8 px in the third run), darker than
+  frames within the guard of their own limb. Its width depends on the geometry (a guard of 8 px in the third run), darker than
   the corona beside it, and the strongest filter layer shows it as a strip along the limb. The verdict is then a
   WARN at best and says how many pixels; nothing judges the border of that band.
 - **The edges of the sensors.** With `"edges": "common"` the ring where some frame has no data is left without
@@ -429,7 +428,7 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
   from the border of a synthetic picture, in bits shorter than 20 px at its corners.
 - **The map of what is not corona is made from the stack that is being judged**, unless the recipe gives one. A
   noisier stack marks more of the corona, and what is marked is not judged.
-- **The connectors do not use `"entry": "share"` nor `"match_frames"` yet.**
+- **The RAW connectors select both settings for multi-frame runs.** See [the coverage guide](INNER_CORONA.md).
 - The change of grain has no threshold set by eye: it only warns.
 - With two bands (`band_sigma_px`) the light is in the coarse band, so its weights are the ones followed.
   Pixels taken with `"empty_pixels": "fill"` are a patch made apart: the verdict says so and is never a clean PASS.

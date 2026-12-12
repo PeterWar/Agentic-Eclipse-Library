@@ -660,3 +660,100 @@ def test_what_is_not_corona_gets_its_own_verdict():
     late.add_at(where, np.stack([np.zeros(where.size, np.float32), np.ones(where.size, np.float32)]))
     assert np.array_equal(late.effective_frames(), trace.effective_frames())
     raises(ValueError, lambda: late.add_at(where, np.ones((3, where.size), np.float32)))
+
+
+def _sensor_pair(root, *, n=256, offset=6., moon=(128.,128.), bayer=False):
+    frames, geo = _ladder(root, n=2, shape=(n,n), radius=30.)
+    geo.update(moon_xy=list(moon), sun_xy=list(moon))
+    for k,f in enumerate(frames):
+        dx = k*offset
+        f.update(black=0., exposure_s=1., moon_xy=[moon[0]+dx, moon[1]],
+                 reference_to_input=[[1,0,dx],[0,1,0]])
+        a=np.full((n,n,3),200.,np.float32)
+        if bayer:
+            f.update(kind='bayer',pattern=[['R','G'],['G','B']])
+            a=a[:,:,0]
+        np.save(root/f['path'],a)
+    return frames,geo
+
+
+def test_match_uses_identical_pixels_even_at_partial_cells():
+    with tempfile.TemporaryDirectory() as tmp:
+        root=Path(tmp)
+        frames,geo=_sensor_pair(root)
+        a=np.load(root/'l1.npy')
+        a[:,:6]=500
+        np.save(root/'l1.npy',a)
+        for canvas in ('reference','union'):
+            run,_,_=_stack(root,canvas,frames,geo,canvas=canvas,entry='share',match_frames=True)
+            data=np.load(run['files']['linear'])
+            assert np.nanmax(abs(data-200)) < 1.e-4, np.nanmin(data)
+        # Another partial cell, this time cut by saturation rather than the edge of a sensor.
+        frames,geo=_sensor_pair(root,offset=0)
+        a[:]=200
+        a[:,51:56]=500
+        np.save(root/'l0.npy',a)
+        a[:,51:56]=60000
+        np.save(root/'l1.npy',a)
+        run,_,_=_stack(root,'saturation',frames,geo,entry='share',match_frames=True)
+        data=np.load(run['files']['linear'])
+        assert np.nanmax(abs(data[:,:50]-200)) < 1.e-4, np.nanmin(data)
+
+
+def test_fill_cannot_leave_the_common_sensor_field():
+    with tempfile.TemporaryDirectory() as tmp:
+        root=Path(tmp)
+        frames,geo=_sensor_pair(root,offset=-10.,moon=(34.,125.))
+        for canvas in ('reference','union'):
+            for match in (False,True):
+                run,rec,_=_stack(root,canvas+str(match),frames,geo,canvas=canvas,entry='share',
+                                 match_frames=match,empty_pixels='fill',moon_guard_px=8)
+                valid=np.load(run['files']['valid'])
+                filled=np.load(run['files']['limb_fill'])
+                assert filled.any()
+                assert not valid[:,:10].any(), int(filled[:,:10].sum())
+                assert rec['parameters']['base_instant']['filled_from_frames_beside_their_limb']==filled.sum()
+
+
+def test_half_pixel_edges_follow_the_interpolator_in_every_plane():
+    with tempfile.TemporaryDirectory() as tmp:
+        root=Path(tmp)
+        frames,geo=_sensor_pair(root,offset=-.5,bayer=True)
+        run,_,_=_stack(root,'cfa',frames,geo,entry='share')
+        valid=np.load(run['files']['valid'])
+        assert not valid[:,0].any() and valid[1:-1,1].all()
+        frames,geo=_sensor_pair(root,offset=-.5)
+        for f in frames:
+            f['reference_to_input'][0][2]=-.5
+        run,_,_=_stack(root,'rgb',frames,geo,entry='share',edges='own')
+        assert np.load(run['files']['valid'])[:,0].all()
+
+
+def test_coverage_profile_respects_observation_mask_and_physical_units():
+    from ael.geometry import EclipseGeometry
+    from ael.filterbank import make_filter
+    g = EclipseGeometry(shape=(360,420),sun_xy=(204.,180.),sun_radius_px=83.)
+    y,x=np.mgrid[:360,:420]
+    r=g.radius_map()
+    m=(np.hypot(x-219,y-181)>85)&(x>8)
+    a=((1+.08*np.cos(9*np.arctan2(y-180,x-204)))*(85/np.maximum(r,1))**2).astype(np.float32)
+    def layer(v,noise):
+        return make_filter('nrgf',v,m,g,nrgf_sky_sigma=noise,_raw=True)[0]
+    q=layer(a,.002)
+    assert np.array_equal(np.isfinite(q),m)
+    assert np.array_equal(q[m],layer(np.where(m,a,9000),.002)[m])
+    assert np.allclose(q[m],layer(a*2,.004)[m],atol=2.e-5)
+    assert np.std(q[m]) > .1
+
+
+def test_constant_light_does_not_turn_into_texture_in_log_filters():
+    from ael.geometry import EclipseGeometry
+    from ael.filterbank import make_filter
+    g = EclipseGeometry(shape=(300,360),sun_xy=(183.,153.),sun_radius_px=58.)
+    a = np.full(g.shape, 12783., np.float32)
+    m = g.radius_map()>60
+    for name in ('wow','larson_sekanina_1','larson_sekanina_0.4'):
+        layer,_,_ = make_filter(name,a,m,g)
+        good = np.isfinite(layer)
+        assert good.any() and not good[~m].any()
+        assert np.ptp(layer[good]) < 1.e-6, name

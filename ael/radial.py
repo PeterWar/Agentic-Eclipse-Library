@@ -555,3 +555,78 @@ def radial_quantile_rank(img, valid, geometry, sector_deg=None, bin_px=2., *, mi
     cdf = np.where(flat == 0, .5, cdf)
     result.ravel()[ids[good]] = cdf[good]
     return result
+
+
+def coverage_nrgf(light, valid, geometry, *, sky_sigma, sectors=360):
+    """Experimental NRGF on linear light with measured sky noise in the same units.
+
+    Use adjacent rings' common position angles to estimate changes of mean and
+    spread. Whole rings anchor the profile. A short outward quadratic fit gives
+    more weight to rings with better angular coverage. Only observed pixels
+    receive the result. See docs/INNER_CORONA.md for the known boundary errors.
+    """
+    from scipy.linalg import solve_banded
+    if not np.isfinite(sky_sigma) or sky_sigma <= 0:
+        raise ValueError('supply the measured positive sky_sigma in the units of the input')
+    a = np.asarray(light, np.float32)
+    keep = np.asarray(valid, bool) & np.isfinite(a) & (a > 0)
+    r = geometry.radius_map()
+    if a.shape != r.shape or not keep.any():
+        raise ValueError('a matching canvas with observed positive light is required')
+    h = int(r.max())+1
+    moments = np.zeros((3, h*sectors), np.float64)
+    cx, cy = geometry.sun_xy
+    for start in range(0, len(a), 256):
+        sl = slice(start, start+256)
+        y, x = np.nonzero(keep[sl])
+        angle = np.arctan2(y+start-cy, x-cx)/(2*np.pi)
+        key = r[sl][y,x].astype(int)*sectors + np.floor((angle % 1)*sectors).astype(int) % sectors
+        z = a[sl][y,x].astype(np.float64)
+        for sums, weights in zip(moments, (None, z, z*z)):
+            sums += np.bincount(key, weights, minlength=h*sectors)
+    n, total, square = moments.reshape(3,h,sectors)
+    coverage = (n > 0).mean(1)
+
+    def profile(indices, area=1.):
+        mass = np.maximum((n[indices]*area).sum(1), 1.e-30)
+        mean = (total[indices]*area).sum(1)/mass
+        spread = np.sqrt(np.maximum((square[indices]*area).sum(1)/mass - mean**2, 0))
+        return np.log(np.maximum(np.column_stack((mean,spread)), 1.e-12))
+
+    data = profile(slice(None))
+    nodes = np.flatnonzero((n.sum(1) >= 50) & (data[:,1] > -25))
+    if len(nodes) < 6:
+        raise ValueError('coverage NRGF needs at least six rings with measured angular variation')
+    fitted = data.copy()
+    for run in np.split(nodes, np.flatnonzero(np.diff(nodes)>1)+1):
+        if len(run) < 3:
+            continue
+        left, right = run[:-1], run[1:]
+        common = (n[left]>0) & (n[right]>0)
+        delta = profile(right, common) - profile(left, common)
+        share = coverage[run]
+        freedom = (1-share)/(1-share+.01)
+        weight = 50000*common.mean(1)
+        band = np.zeros((3,len(run)))
+        band[1] = share**2 + freedom*(np.r_[0,weight]+np.r_[weight,0])
+        band[0,1:] = -weight*freedom[1:]
+        band[2,:-1] = -weight*freedom[:-1]
+        discrepancy = (delta-np.diff(data[run],axis=0))*weight[:,None]
+        rhs = np.zeros_like(data[run])
+        rhs[1:] += discrepancy
+        rhs[:-1] -= discrepancy
+        linked = data[run]+freedom[:,None]*solve_banded((1,1),band,rhs)
+        fitted[run] = linked
+        for i,k in enumerate(run[:-5]):
+            q = run[i:i+97]
+            x = np.log((q+.5)/(k+.5))
+            w = np.exp(-.25*((q-k)/32.)**2)*coverage[q]**2
+            design = np.vander(x/x[-1], 3, increasing=True)
+            fitted[k] = np.linalg.lstsq(design*w[:,None], linked[i:i+len(q)]*w[:,None], rcond=None)[0][0]
+    out = np.full(a.shape, np.nan, np.float32)
+    for start in range(0, len(a), 256):
+        sl = slice(start, start+256)
+        m = keep[sl]
+        mu, sd = (np.exp(np.interp(r[sl][m],nodes+.5,fitted[nodes,j])) for j in (0,1))
+        out[sl][m] = (a[sl][m]-mu)/np.hypot(sd,sky_sigma)
+    return out

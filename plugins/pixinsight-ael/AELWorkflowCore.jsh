@@ -402,6 +402,7 @@ function aelWorkflowDoneMessage( result )
       if ( left.length > 5 )
          text += "\n• … and " + ( left.length - 5 ) + " more, listed in the receipt";
    }
+   if (s.quality) text += "\n\n" + s.quality;
    if ( s.cloudy )
       text += "\n\nThe sky changed during the totality (thin clouds or haze): faint arcs may show where an exposure "
               + "saturates.";

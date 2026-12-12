@@ -84,17 +84,17 @@ def frame_fields(cells, stack_cells, exposures):
     the stack changes its frames. It is a match of levels, not a physical correction: far from the Sun the frames
     differ by their sky, which adds and does not multiply, so a matched stack is not for measuring the sky."""
     cells = np.asarray(cells, np.float64)
-    ref = np.asarray(stack_cells, np.float64)
+    ref = np.broadcast_to(np.asarray(stack_cells, np.float64), cells.shape)
     e = np.asarray(exposures, np.float64)
     fields = np.ones(cells.shape, np.float32)
     rows = []
     with np.errstate(invalid='ignore', divide='ignore'):
-        ratio = cells/ref[None]
+        ratio = cells/ref
     for k in range(len(cells)):
-        ok = np.isfinite(ratio[k]) & (ref > 0) & (ratio[k] > .5) & (ratio[k] < 2) & (cells[k]*e[k] >= MISMATCH_MIN_DN)
+        ok = np.isfinite(ratio[k]) & (ref[k] > 0) & (ratio[k] > .5) & (ratio[k] < 2) & (cells[k]*e[k] >= MISMATCH_MIN_DN)
         n = int(ok.sum())
         if n < 50:
-            faint = np.isfinite(ratio[k]) & (ref > 0) & (ratio[k] > .5) & (ratio[k] < 2) & (cells[k]*e[k] >= MATCH_SCALE_MIN_DN)
+            faint = np.isfinite(ratio[k]) & (ref[k] > 0) & (ratio[k] > .5) & (ratio[k] < 2) & (cells[k]*e[k] >= MATCH_SCALE_MIN_DN)
             m = int(faint.sum())
             if m < 50:
                 rows.append(dict(matched='no: too little light where it overlaps the others', cells=m))
@@ -116,7 +116,7 @@ def frame_mismatch(cells, stack_cells, exposures, zone, names=None):
     """How much the frames of a stack disagree about the same place, measured on them (after flux_scale).
 
     ``cells``: ``(frames, h, w)``, the mean luminance of each frame in coarse cells (DN per second, NaN where the frame
-    was not fully in: beside its limb, near its ceiling, outside its sensor). ``stack_cells``: the same of the stack.
+    was not fully in: beside its limb, near its ceiling, outside its sensor). ``stack_cells``: the stack mean over precisely those pixels per frame, or a shared 2D reference.
     ``zone``: the cells that count (inner corona). A frame is measured where its cell holds ``MISMATCH_MIN_DN`` or more.
 
     ``measured``: per cell seen by four frames or more, the gap between the 5th and the 95th percentile of their ratios
@@ -124,11 +124,11 @@ def frame_mismatch(cells, stack_cells, exposures, zone, names=None):
     two frames disagree. ``per_frame`` has each frame's ``scale``, the median of its ratio to the stack: multiply its
     flux_scale by it and the frames agree better. ``None`` when nothing could be measured."""
     cells = np.asarray(cells, np.float64)
-    ref = np.asarray(stack_cells, np.float64)
+    ref = np.broadcast_to(np.asarray(stack_cells, np.float64), cells.shape)
     e = np.asarray(exposures, np.float64)[:, None, None]
     with np.errstate(invalid='ignore', divide='ignore'):
-        ratio = np.where(zone[None] & np.isfinite(cells) & (cells*e >= MISMATCH_MIN_DN) & np.isfinite(ref)[None] & (ref > 0)[None],
-                         cells/ref[None], np.nan)
+        ratio = np.where(zone[None] & np.isfinite(cells) & (cells*e >= MISMATCH_MIN_DN) & np.isfinite(ref) & (ref > 0),
+                         cells/ref, np.nan)
     per_frame = []
     for k in range(len(ratio)):
         n = int(np.isfinite(ratio[k]).sum())
@@ -356,6 +356,38 @@ def _remap(a, x, y):
                      borderMode=cv2.BORDER_CONSTANT, borderValue=0)
 
 
+def _sensor_support(x, y, shape, bayer):
+    """Match the geometric half-support test in resample_frame, including fractional corners.
+
+    Only the outer strip needs interpolation. Sample each CFA plane at its own offset and pitch.
+    Use the same OpenCV interpolation table for both the test and the image.
+    """
+    h, w = shape
+    step = 2 if bayer else 1
+    inside = (x >= step-1) & (x <= w-step) & (y >= step-1) & (y <= h-step)
+    edge = (~inside) & (x >= -1) & (x <= w) & (y >= -1) & (y <= h)
+    if edge.any():
+        xx, yy = x[edge], y[edge]
+        ok = np.ones(xx.size, bool)
+        # cv2.remap accepts fewer than 32767 points along either axis.
+        for oy in range(step):
+            for ox in range(step):
+                ones = np.ones(((h+step-1-oy)//step, (w+step-1-ox)//step), np.float32)
+                for start in range(0, xx.size, 30000):
+                    sl = slice(start, start+30000)
+                    u = ((xx[sl]-ox)/step).astype(np.float32)
+                    v = ((yy[sl]-oy)/step).astype(np.float32)
+                    ok[sl] &= _remap(ones, u[None], v[None])[0] >= .5
+        inside[edge] = ok
+    return inside
+
+
+def _cell_means(values, mask, size):
+    share = cv2.resize(mask.astype(np.float32), size, interpolation=cv2.INTER_AREA)
+    total = cv2.resize(np.where(mask, values, 0).astype(np.float32), size, interpolation=cv2.INTER_AREA)
+    return np.where(share >= .5, total/np.maximum(share, 1e-6), np.nan)
+
+
 def resample_frame(value, ratio, pattern, x, y, *, hot=None, taper_start=.8):
     """One interpolation of observed CFA planes (or RGB), one taper for ALL colours.
 
@@ -437,7 +469,8 @@ def moon_radius_report(radii):
     warning = None if one else (
         f'the frames give the Moon radii from {lowest:.2f} to {highest:.2f} px. The Moon has one size during a totality: '
         'a smaller disc on a long exposure is the inner corona spilling over the limb, and that frame then puts its own '
-        'Moon over the corona of the others. Give every frame the same moon_radius_px (the one measured on the shortest '
+        'Moon over the corona of the others. Use one reference radius. Set native moon_radius_px to that radius times the square root of the absolute '
+        'linear determinant of reference_to_input (measure on the shortest '
         "exposures, where nothing burns), keep each frame's own moon_xy, and stack again before you read the seams "
         'verdicts.')
     return dict(lowest_px=round(lowest, 3), highest_px=round(highest, 3), spread_px=round(highest-lowest, 3),
@@ -791,7 +824,7 @@ def coverage_from_config(config_path):
     rows, best = coverage_table(frames, centres, radii, guard)
     report = dict(frames=len(frames), lunar_motion_px=round(_track(frames, centres)[2], 2), moon_guard_px=guard,
                   base_instants=rows, fewest_empty_pixels=dict(base_instant=json.loads(_name(best['position'])), **best))
-    if 'base_instant' in settings:
+    if 'base_instant' in settings and not str(settings['base_instant']).startswith('ASK THE USER:'):
         base = resolve_base(settings['base_instant'], frames, centres, radii)
         report['recipe'] = dict(base_instant=base, empty_pixels_policy=settings.get('empty_pixels', 'stop'),
                                 **base_coverage(centres, radii, base, guard))
@@ -846,7 +879,7 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
     if not np.isfinite(geo.sun_radius_px) or geo.sun_radius_px <= 0 or not np.isfinite(geo.sun_xy).all():
         raise ValueError('solar geometry must be finite with a positive radius')
     settings = cfg.get('stack', {})
-    keys(settings, 'canvas taper_start handover entry edges match_frames inner_limit_core band_sigma_px clouds hot_pixels defects moon_guard_px limb_fade_px '
+    keys(settings, 'canvas taper_start handover entry edges match_frames inner_limit_core zone_colour band_sigma_px clouds hot_pixels defects moon_guard_px limb_fade_px '
                    'gain_e_per_dn read_noise_dn base_instant empty_pixels fill_min_distance_px limb_loss '
                    'seams frame_mismatch', 'stack')
     for f in frames:
@@ -897,6 +930,17 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
     # is a little off). With match_frames a first pass measures each frame against the stack of all, in coarse cells,
     # and the stack is then made with every frame divided by that smooth ratio (frame_fields).
     match = settings.get('match_frames', False)
+    if 'zone_colour' in settings:
+        zone_colour = settings['zone_colour']
+        if not isinstance(zone_colour, dict):
+            raise ValueError('zone_colour must be an object')
+        keys(zone_colour, 'white_balance camera_to_linear_rgb', 'zone_colour')
+        balance = np.asarray(zone_colour.get('white_balance', [1.,1.,1.]), np.float32)
+        transform = np.asarray(zone_colour.get('camera_to_linear_rgb', np.eye(3)), np.float32)
+        if balance.shape != (3,) or not np.isfinite(balance).all() or (balance <= 0).any():
+            raise ValueError('zone_colour needs a positive white balance of three values')
+        if transform.shape != (3,3) or not np.isfinite(transform).all():
+            raise ValueError('zone_colour needs a finite colour matrix of shape 3x3')
     if not isinstance(match, bool):
         raise ValueError('match_frames must be true or false')
     if match and band_sigma:
@@ -1057,11 +1101,14 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
             yy = matrix[1,0]*x+matrix[1,1]*y+matrix[1,2]
             limb = np.hypot(xx-f['moon_xy'][0], yy-f['moon_xy'][1])-float(f['moon_radius_px'])
             if edges == 'common':
-                inside = (xx >= -.5) & (xx <= shp[1]-.5) & (yy >= -.5) & (yy <= shp[0]-.5)
+                inside = _sensor_support(xx, yy, shp, patterns[0] is not None)
                 common &= inside; anywhere |= inside
                 ramp = smoothstep(limb, guard, guard+fade)
             else:
+                # Include the exact half-pixel boundary. edge_levels gives the leading frame
+                # its full level even if its own geometric ramp is zero there.
                 ramp = entry_ramp(limb, xx, yy, shp, guard, fade)
+                mask |= (limb > guard) & (ramp == 0) & _sensor_support(xx, yy, shp, patterns[0] is not None)
             mask |= (ramp > 0) & (ramp < 1)
         del xx, yy, ramp, limb
         farthest = None
@@ -1108,7 +1155,7 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
     coarse = None
     if (seams_on or _probe) and len(frames) > 1 and not band_sigma:
         size = (max(w//MISMATCH_CELL_PX, 1), max(h//MISMATCH_CELL_PX, 1))
-        coarse = dict(size=size, frames=np.full((len(frames), size[1], size[0]), np.nan, np.float32))
+        coarse = dict(size=size, masks=[], frames=np.full((len(frames), size[1], size[0]), np.nan, np.float32))
     for index, (f, matrix) in enumerate(zip(frames, matrices)):
         progress(f"stack {index+1}/{len(frames)}: {Path(f['path']).name}")
         value, ratio, pat = _prepare(f, base)
@@ -1119,13 +1166,6 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
         if _fields is not None:
             rgb = rgb/cv2.resize(_fields['fields'][index], (w, h), interpolation=cv2.INTER_LINEAR)[..., None]
         d = np.hypot(xx-f['moon_xy'][0], yy-f['moon_xy'][1])-float(f['moon_radius_px'])
-        if coarse is not None:
-            lum = (rgb[...,0]+2*rgb[...,1]+rgb[...,2])/4
-            full = (support >= .5) & (taper >= .999) & (d > guard+fade) & np.isfinite(lum)
-            share_in = cv2.resize(full.astype(np.float32), coarse['size'], interpolation=cv2.INTER_AREA)
-            total = cv2.resize(np.where(full, lum, 0).astype(np.float32), coarse['size'], interpolation=cv2.INTER_AREA)
-            coarse['frames'][index] = np.where(share_in >= .5, total/np.maximum(share_in, 1e-6), np.nan)
-            del lum, full, share_in, total
         if fill is not None:
             # This frame's corona up to its own limb, kept apart: it only goes where the stack is left with nothing.
             fw = np.where((support[box] >= .5) & (d[box] > fill_from),
@@ -1146,9 +1186,7 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
             if common is not None:
                 wt = np.where((support >= .5) & (ramp > 0) & common, support*taper, 0).astype(np.float32)
             else:
-                own = entry_ramp(d, xx, yy, value.shape[:2], guard, fade)
-                wt = np.where((support >= .5) & (own > 0), support*taper, 0).astype(np.float32)
-                del own
+                wt = np.where((support >= .5) & (footprint >= .5) & (ramp > 0), support*taper, 0).astype(np.float32)
             del burnt
         else:
             ramp = smoothstep(d, guard, guard+fade)
@@ -1170,6 +1208,14 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
             cw = np.where(good, wt/np.maximum(variance,1e-12), 0)
             coarse_num += cw[...,None]*low; coarse_den += cw
             rgb = rgb-low
+        if coarse is not None:
+            # Cells straddling a clipped prominence or the common sensor edge must
+            # compare the same light twice. Keep one bit per sample until then.
+            lum = (rgb[...,0]+2*rgb[...,1]+rgb[...,2])/4
+            full = (fine_weight > 0) & (taper >= .999) & (d > guard+fade) & np.isfinite(lum)
+            coarse['frames'][index] = _cell_means(lum, full, coarse['size'])
+            coarse['masks'].append(np.packbits(full))
+            del lum, full
         weighted_pixels = int((fine_weight>0).sum())
         if coming is not None:
             at = coming['where']
@@ -1220,9 +1266,14 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
     if coarse is not None:
         lum = (result[...,0]+2*result[...,1]+result[...,2])/4
         seen = valid & np.isfinite(lum)
-        share_in = cv2.resize(seen.astype(np.float32), coarse['size'], interpolation=cv2.INTER_AREA)
-        total = cv2.resize(np.where(seen, lum, 0).astype(np.float32), coarse['size'], interpolation=cv2.INTER_AREA)
-        cells = np.where(share_in >= .5, total/np.maximum(share_in, 1e-6), np.nan)
+        cells = np.empty_like(coarse['frames'])
+        for k, packed in enumerate(coarse.pop('masks')):
+            selected = np.unpackbits(packed, count=h*w).view(bool).reshape(h,w)
+            cells[k] = _cell_means(lum, selected, coarse['size'])
+            if (selected & ~seen).any():
+                lost = cv2.resize((selected & ~seen).astype(np.float32), coarse['size'], interpolation=cv2.INTER_AREA)
+                cells[k][lost > 0] = np.nan
+        del selected, packed
         cy, cx = np.mgrid[:coarse['size'][1], :coarse['size'][0]].astype(np.float64)
         sx, sy = h/coarse['size'][1], w/coarse['size'][0]
         rr = np.hypot((cx+.5)*sy-.5-(geo.sun_xy[0]-origin[0]), (cy+.5)*sx-.5-(geo.sun_xy[1]-origin[1]))/geo.sun_radius_px
@@ -1242,7 +1293,7 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
             # Frames that could not be matched still disagree as they did: the match earns nothing for them.
             mismatch = max(mismatch, _fields['measured_before'])
             mismatch_report['kept_from_before_the_match'] = _fields['measured_before']
-        del lum, seen, share_in, total, cells, coarse
+        del lum, seen, cells, coarse
     if _probe:
         raise ValueError('match_frames needs at least two frames and one band')
     mismatch_report['used'] = mismatch
@@ -1280,14 +1331,27 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
                 from .zones import inner_zones
                 with_moon = dataclasses.replace(outgeo, moon_xy=(moon['xy'][0]-origin[0], moon['xy'][1]-origin[1]),
                                                 moon_radius_px=moon['radius_px'])
-                core = inner_zones(result, valid, with_moon, return_clean=False).core
+                zone_rgb, zone_valid = result, valid
+                if 'zone_colour' in settings:
+                    # The automatic connectors judge the very same domain and colour space
+                    # that develop.filters_from_config will use to classify the inner corona.
+                    colour = settings['zone_colour']
+                    balance = np.asarray(colour.get('white_balance', [1.,1.,1.]), np.float32)
+                    transform = np.asarray(colour.get('camera_to_linear_rgb', np.eye(3)), np.float32)
+                    zone_rgb = (result*balance) @ transform.T
+                    positive = (zone_rgb[...,0]+2*zone_rgb[...,1]+zone_rgb[...,2])/4 > 0
+                    zone_valid = valid & positive & ~with_moon.moon_mask(0)
+                core = inner_zones(zone_rgb, zone_valid, with_moon, return_clean=False).core
+                del zone_rgb, zone_valid
                 core_map = 'made from this stack'
             except Exception as exc:                                         # noqa: BLE001  (no map: one verdict only)
                 core_why = f'{type(exc).__name__}: {exc}'
         seam_report = trace.report(valid, mismatch, keep_map=True, protect=core,
                                    moon=(moon['xy'][0]-origin[0], moon['xy'][1]-origin[1], moon['radius_px']))
         if 'corona' in seam_report:
+            import hashlib
             seam_report['corona']['map'] = core_map
+            seam_report['corona']['core_sha256'] = hashlib.sha256(np.ascontiguousarray(core, bool)).hexdigest()
         else:
             seam_report['corona_not_judged'] = core_why or 'no map of what is not corona'
         del core
@@ -1301,6 +1365,8 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
     yb, xb = np.mgrid[box[0], box[1]].astype(np.float32)
     dbase = np.hypot(xb+origin[0]-moon['xy'][0], yb+origin[1]-moon['xy'][1])-moon['radius_px']
     empty_box = (dbase > 0) & ~valid[box] & (footprint_sum[box] > 0)
+    if common is not None:
+        empty_box &= common[box]
     found = int(empty_box.sum()); filled = np.zeros_like(empty_box)
     if fill is not None:
         filled = empty_box & (fill[1] > 0)

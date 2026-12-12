@@ -1,0 +1,47 @@
+"""Small shared-engine checks. Pass the plugin root, including for built ZIPs."""
+from pathlib import Path
+import sys
+import tempfile
+
+import numpy as np
+
+
+def main():
+    root = Path(sys.argv[1]).resolve()
+    sys.path[:0] = [str(root/"python"), str(root/"runtime" if (root/"runtime").is_dir() else root.parents[1])]
+    from ael_auto import unique_files
+    from ael_workflow import automatic_stack, shared_radius, stack_review
+    with tempfile.TemporaryDirectory() as d:
+        files = [Path(d).resolve()/name for name in ("b.CR3", "a.CR3")]
+        for f in files:
+            f.touch()
+        assert unique_files(files+files) == unique_files(files[::-1]) == sorted(files)
+    frames = [dict(exposure_s=e, path=str(i), moon_radius_px=r, reference_to_input=[[s,0,0],[0,s,0]])
+              for i,(r,s,e) in enumerate(((450,1.,.001),(459,1.02,.001),(438,1.,2.),(None,1.,3.)))]
+    fit = shared_radius(frames)
+    assert fit["measured_on"] == ["0","1"]
+    assert np.allclose([f["moon_radius_px"] for f in frames], [450,459,450,450])
+    assert not automatic_stack(1)["match_frames"]
+    settings = automatic_stack(4)
+    assert (settings["entry"],settings["handover"],settings["edges"]) == ("share","gradual","common")
+    assert settings["match_frames"] and settings["empty_pixels"] == "keep"
+    seams = dict(verdict="WARN", lines_found=2, worst=[])
+    params = dict(frames=frames, seams=seams, base_instant=dict(empty_pixels_left=43), entry={})
+    rec = dict(parameters=params, gates=dict(one_moon_radius=True))
+    for value,stop in (("PASS",False),("WARN",False),("FAIL",True),("NOT JUDGED",True)):
+        seams["corona"] = dict(verdict=value)
+        review=stack_review(rec)
+        assert review["stop"] is stop and "43" in review["message"]
+    del seams["corona"]
+    assert stack_review(rec)["stop"]
+    seams["corona"] = dict(verdict="PASS")
+    seams["worst"] = [dict(level="FAIL", probe="exposures 1 to 2 s", outside_limb_px=4.5)]
+    assert stack_review(rec)["stop"]
+    params["frames"] = frames[:1]
+    params["seams"] = dict(verdict="NOT JUDGED", lines_found=0)
+    assert not stack_review(rec)["stop"] and "One photo" in stack_review(rec)["message"]
+    print("PASS", root.name, "order, shared radius, coverage and automatic seam decisions")
+
+
+if __name__ == "__main__":
+    main()

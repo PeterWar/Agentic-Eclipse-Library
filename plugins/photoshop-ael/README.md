@@ -1,5 +1,16 @@
 # Adobe Photoshop connector for Agentic Eclipse Library
 
+## Inner corona in AEL 1.6.0
+
+Use the bundled engine. Choose the shortest exposures as well as the long ones.
+The middle of the lunar track sets the displayed disc. Frames share a radius measured
+on the shortest retained exposures with a limb fit. Each enters gradually over 12 pixels.
+Only the common sensor field is used. Missing measurements stay empty. The connector
+reports missing pixels, seam checks and layer warnings. An uneven edge can be missing
+coverage. Keep the receipt and compare the retained exposures, their input hashes and
+the exclusions before changing the calibration. See the [diagnostic guide](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.6.0/docs/INNER_CORONA.md).
+
+
 Choose the RAW photos of a total solar eclipse, and optionally their darks and flats. AEL stacks them into one image and opens it in Photoshop as a layered 16-bit PSB: the display base and AEL's default filter layers (NRGF, WOW edge-aware and isotropic ACHF 04), or the filters you choose in **Advanced settings…**, each with its blend mode and opacity, ready to adjust.
 
 There is nothing else to set but where the result goes and, if you want, other filters. Everything else is measured on the files and written in a receipt.
@@ -43,7 +54,8 @@ So far the engine has been tried on the totality photos of two eclipses, 2024 an
 - **Dust and hot pixels.** Without flats, a dust shadow on the sensor repeats in the stack as a row of dark dots when the photos sit apart on the sensor. When the photos of an exposure sit at least 3 px apart, AEL finds the shadows on the photos themselves and hot pixels per exposure with the noise measured around each pixel; their pixels leave every photo and are never replaced: the other photos cover that part of the sky (AEL 1.4.1). With flats, the flat removes them.
 - **The Sun.** The Sun's centre is the Moon's centre at the middle of the photos, on the fitted lunar motion. That is exact when the photos span the totality symmetrically and the site is on the central line; elsewhere the true centre is off by up to the difference of the radii, sideways to the Moon's motion. The Sun's radius is the lunar radius over the eclipse's ratio of apparent diameters (a table of total eclipses from 2008 to 2035); when the camera's date matches no eclipse of the table, the lunar radius is used. North, parity and plate scale are not known.
 - **Colour.** The camera's daylight white balance and its camera-to-sRGB matrix, derived from the colour matrix LibRaw holds for the camera. The corona keeps the colour that a camera set to daylight records: nothing is neutralised. The matrix is the one of the camera as it left the factory: a camera modified for astronomy (its infrared filter replaced) comes out reddish, and its colour has to be set by hand in Photoshop.
-- **The filters.** AEL's default layers with AEL's default opacities, or those chosen in **Advanced settings…**, over a display base scaled on the corona between 1.1 and 2 solar radii. The band that the Moon swept across the corona during the photos enters no filter: there the stack mixes different photos. Since AEL 1.4.1 the NRGF does not draw rings around the Sun where the frame's edge cuts its annuli. The inner limit of AEL 1.5.0 (filters kept off the lunar limb, prominences and beads by a map measured on the image) is not used here: it has not been tried inside the program, and the connector asks the library for the operators of 1.4.2. Of the three default layers only the NRGF changes with the 1.5.0 library, by a corrected chain over the annuli the Moon cuts (0.2 % of the display range in the median on six frames of 2026).
+- **The filters.** Both RAW connectors use the measured inner limit and the unbiased edge operators.
+  Failed layers stay off. Check the map and the verdict in the receipt before interpreting fine detail.
 
 ## Requirements
 

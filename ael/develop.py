@@ -110,7 +110,7 @@ def filters_from_config(config_path,out_dir,*,progress=print):
     cfg=json.loads(path.read_text())
     allowed={'input','geometry','valid','exclude','coverage','min_coverage','alpha','white_balance',
              'camera_to_linear_rgb','moon_margin_px','filters','display','photoshop','opacities','visible','icc','note',
-             'achf_display','inner_limit','edges','gates'}
+             'achf_display','inner_limit','edges','gates','nrgf_sky_sigma'}
     if set(cfg)-allowed: raise ValueError(f'unknown recipe keys: {sorted(set(cfg)-allowed)}')
     def resolve(v):
         p=Path(v).expanduser(); return p if p.is_absolute() else root/p
@@ -241,6 +241,8 @@ def filters_from_config(config_path,out_dir,*,progress=print):
     for i,(name,label) in enumerate(zip(names,layer_names(names))):
         progress(f'filter {i+1}/{len(names)}: {name}')
         kw=dict(exclude=prominences) if name in LARSON_SEKANINA else {}
+        if name=='nrgf' and 'nrgf_sky_sigma' in cfg:
+            kw['nrgf_sky_sigma']=float(cfg['nrgf_sky_sigma'])
         image,mode,info=make_filter(name,lum_f,valid_f,geo,achf_display=achf_display,edges=edges,**kw)
         if name in LARSON_SEKANINA: info=dict(info,excluded='prominences: red_excess_mask (R/G above 1.12 times its annulus)')
         observed=valid_f & np.isfinite(image)

@@ -111,7 +111,7 @@ balance as channel ratios, no camera tone curve, no gamma, no export from a raw 
   linear intensity). The union of the Moon's positions in all frames leaves an irregular black stain, and their
   intersection a lens. `ael stack` writes the Moon of the base instant in its `geometry.json`; use that one in
   every later step.
-- **The Moon has one size: give every frame the same `moon_radius_px`**, the one measured on the shortest
+- **The Moon has one size: use a single radius in reference pixels, scaled to each frame as described below**, the one measured on the shortest
   exposures, where nothing burns. Each frame keeps its own `moon_xy`. On a long exposure the inner corona spills
   over the limb and the dark disc measures smaller (10 px smaller on the 10 s frames of 2026). With that radius
   the frame is taken to show corona where it shows its own Moon, and with its long exposure it takes those pixels
@@ -165,8 +165,11 @@ disagree, follows its own weights and says whether they change frames abruptly a
 the light really changes from frame to frame and the detail filters do not act. **The corona verdict decides
 whether to filter**; the lines that only `seams:` lists are still in the stack, and the user must hear of them.
 
-**First the `moon:` line, if there is one.** It says that the frames were given different Moon radii. Give all of
-them the radius of the shortest exposures and stack again before you read any verdict.
+**First the `moon:` line, if there is one.** It says that the frames were given different Moon radii. Measure one radius on short exposures in reference coordinates. The native
+`moon_radius_px` is this radius times the square root of the absolute determinant of the 2 by 2
+linear part of `reference_to_input`. Keep each centre. A failing long-exposure line within
+10 pixels of the limb needs a radius, saturation and map check before filtering, even if the
+corona-only map excludes it. See [the edge guide](../../docs/INNER_CORONA.md).
 
 Then take the **first** row that fits:
 

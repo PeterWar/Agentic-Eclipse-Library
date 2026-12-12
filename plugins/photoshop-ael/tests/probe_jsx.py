@@ -34,9 +34,7 @@ R.stage;'''
     report.update(returncode=completed.returncode, stdout=completed.stdout, stderr=completed.stderr)
     if report_path.exists():
         report["jsx"] = json.loads(report_path.read_text())
-    if not report["photoshop_was_running"]:
-        subprocess.run(["osascript", "-e", 'tell application id "com.adobe.Photoshop" to quit'],
-                       capture_output=True, timeout=20, check=False)
+    # A probe owns no documents and must never quit a running application.
     (args.output / "JSX_PROBE_PROCESS.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False))
     if completed.returncode or report.get("jsx", {}).get("stage") != "probe_ok":

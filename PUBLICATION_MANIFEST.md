@@ -22,6 +22,8 @@ structure filter layers outside the defaults, and updates the dialogs of both co
 Version 1.4.2 (2 November) adds three filter layers outside the defaults (NAFE, the SWAP filter and the Larson–Sekanina
 gradient) and removes from `3-RECERCA/tools/` twelve copies of third-party GPLv3 code, a script that called
 it and a C++ translation of it.
+Version 1.6.0 (12 December) adds base coverage, frame matching, seam tests, updated RAW connectors and two guides on inner-corona artefacts.
+
 Version 1.5.0 (17 November) gives the filter layers an inner limit (one map of the lunar limb, the chromosphere,
 prominences and beads, measured on the image), operators that lean less on the edges of the data, the FNRGF layer
 and four gates; `ael/`, the documentation, the skills, the plugins and two build scripts of `tools/` change, and no

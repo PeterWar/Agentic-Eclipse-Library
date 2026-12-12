@@ -31,7 +31,8 @@ NEEDED = ("numpy", "scipy", "cv2", "tifffile", "PIL", "PIL.ImageCms", "imageio",
 # measured on the image (1.4.0), which the dialogs use when no geometry is given; the NRGF that keeps an annulus cut by
 # the frame from drawing rings, and the stack's map of dust and per-exposure hot pixels, which the RAW engine uses
 # (1.4.1). The PixInsight connector refuses an older AEL with the same floor.
-MINIMUM_AEL = (1, 4, 1)
+# Shared entry, frame matching and the corona verdict are required.
+MINIMUM_AEL = (1, 6, 0)
 
 
 def version_tuple(text) -> tuple:

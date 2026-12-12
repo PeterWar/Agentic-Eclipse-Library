@@ -174,7 +174,7 @@ need to publish your photos to contribute.
   codex plugin add agentic-eclipse-library@pere-guerra-eclipse
   ```
   Python and its dependencies are checked separately. The plugin runs locally and includes the maintained
-  AEL 1.5.0 engine. See the guide for desktop-app installation and supported workflows.
+  AEL 1.6.0 engine. See the guide for desktop-app installation and supported workflows.
 - **Other agents:** point the agent at [`AGENTS.md`](AGENTS.md). Each skill is a plain `SKILL.md` with
   `references/` and `scripts/`.
 - Most text is in Catalan. Current models read and translate it without trouble; ask your agent to answer in your
@@ -233,6 +233,18 @@ repository").
 
 [MIT](LICENSE) © 2026 Pere Guerra Serra. You may use, copy, modify and redistribute this work freely, including
 commercially; the licence only asks you to keep the copyright and permission notices with copies of the work.
+
+## What is new in 1.6.0
+
+The [PixInsight and Photoshop packages](https://github.com/PeterWar/Agentic-Eclipse-Library/releases/tag/v1.6.0)
+use the same RAW engine. Each entering exposure gains its share gradually. Both connectors
+match light on common pixels and use one lunar radius across the sequence. Their receipts
+distinguish missing coverage from changes of frame weights. The filter layers use one
+measured map of the limb, chromosphere, prominences and beads.
+
+Read [how to investigate an uneven disc](docs/INNER_CORONA.md) and
+[how to judge the stack before filtering](docs/SEAMS.md). Existing stacking recipes need
+a base instant. Run `python -m ael coverage --config stack.json` before choosing it.
 
 ## What is new in 1.5.0
 

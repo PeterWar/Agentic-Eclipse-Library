@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.6.0 — 12 December 2026
+
+Both RAW connectors use the new stack settings and enforce the measured inner limit. See
+[the diagnostic guide](docs/INNER_CORONA.md) for missing data, common coverage, the
+experimental coverage-weighted NRGF and the limits of the tests. Frame matching now
+compares identical pixels. The common field follows the interpolation support of every
+sensor plane, including during optional recovery beside the base Moon. The plain WOW
+and both rotational gradients use a centred logarithm.
 
 **Seams: the stack says where its weights would draw a line, and a command says which lines a change introduced.**
 A stack is a mean of frames that never agree exactly. Where the share of each frame in a pixel changes within a
@@ -14,7 +21,7 @@ of the day changed which frames made the pixel; what removed it was a recipe wit
   does not make its share continuous. With exposures from 1/3200 to 1/8 s that do not burn beside the limb, a
   long frame that comes in where only short ones were takes the pixel over within a fraction of a pixel, however
   long the ramp: on 67 frames of the totality of 2026 the fold that the weights predict 6.4 px from the limb, for
-  frames 2 % apart, was 1.29, 1.17 and 1.15 % with ramps of 4, 12 and 24 px. None of the three is a default:
+  frames 2 % apart, was 1.29, 1.17 and 1.15 % with ramps of 4, 12 and 24 px. The template and RAW connectors select them explicitly:
   - `stack.entry: "share"`: where some frame is coming in beside its own limb, the share of each frame is
     decided once all are known (`ael.stack.entry_shares`): each level of entry is split among the frames that
     have reached it, in proportion to their weights. A frame also steps back from its own burnt pixels along
@@ -50,7 +57,7 @@ of the day changed which frames made the pixel; what removed it was a recipe wit
   with the edges in common and one radius, none in the corona. A third run, with the library as it is, left no
   line in the corona (one model, one eclipse: an indication). The template, the first-steps skill and the guide
   give `"entry": "share"`, `"limb_fade_px": 12` and `"match_frames": true`. Neither works with two bands
-  (`band_sigma_px`), and both connectors still stack as before. Five tests more (`ael/_tests/test_seams.py`):
+  (`band_sigma_px`), and both RAW connectors use the three settings. Five tests more (`ael/_tests/test_seams.py`):
   the shares, the second verdict, a totality with bursts, a drifting sensor, a bright spot and frames 6 % apart,
   judged against the scene that made it, a long exposure that ends a few pixels behind a burst, and frames with
   two Moon radii.
@@ -83,8 +90,7 @@ of the day changed which frames made the pixel; what removed it was a recipe wit
   line; with exposures that do not burn beside the limb it does, and `"entry": "share"` is for that.
 - Limits, stated in the guide: the check sees per-frame brightness errors in the patterns it tries, not errors
   that vary inside a frame, nor anything done after the stack (a fusion of two telescopes, a mask, a layer made on
-  an older stack). The thresholds come from one image. The two connectors do not show the verdict yet: it is in
-  the receipt of their stack.
+  an older stack). The thresholds come from one image. The connectors show the verdict and keep it in the receipt.
 - Rule 13 of `AGENTS.md`, a step in `skills/eclipse-first-steps/` and a section of `docs/FIELD_LESSONS.md`. Ten
   tests with known truth (`ael/_tests/test_seams.py`).
 - The guide was read by a smaller model with nothing but the library, one run for each of two cases (a stack from

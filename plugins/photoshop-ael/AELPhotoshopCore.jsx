@@ -742,6 +742,7 @@ var AELPhotoshop = AELPhotoshop || {};
             for (var i = 0; i < Math.min(left.length, 5); i++) text += "\n• " + left[i].file + ": " + left[i].reason;
             if (left.length > 5) text += "\n• … and " + (left.length - 5) + " more, listed in the receipt";
         }
+        if (s.quality) text += "\n\n" + s.quality;
         if (s.cloudy) {
             text += "\n\nThe sky changed during the totality (thin clouds or haze): faint arcs may show where " +
                 "an exposure saturates.";

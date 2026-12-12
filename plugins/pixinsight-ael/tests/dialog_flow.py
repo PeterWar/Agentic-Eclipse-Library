@@ -100,6 +100,8 @@ def done_message(summary: dict, left_out: list, out: str, scale: dict | None = N
         text += f"\n\nLeft out ({len(left_out)}):" + "".join(f"\n• {item['file']}: {item['reason']}" for item in left_out[:5])
         if len(left_out) > 5:
             text += f"\n• … and {len(left_out) - 5} more, listed in the receipt"
+    if summary.get("quality"):
+        text += "\n\n" + summary["quality"]
     if summary.get("cloudy"):
         text += ("\n\nThe sky changed during the totality (thin clouds or haze): faint arcs may show where an exposure "
                  "saturates.")

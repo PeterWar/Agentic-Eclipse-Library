@@ -60,7 +60,7 @@ def detect_python(repo: Path) -> str:
 
 
 def photoshop_running() -> bool:
-    return subprocess.run(["pgrep", "-f", "Adobe Photoshop 2026.app/Contents/MacOS"],
+    return subprocess.run(["pgrep", "-f", "[A]dobe Photoshop[^/]*[.]app/Contents/MacOS/"],
                           capture_output=True, check=False).returncode == 0
 
 

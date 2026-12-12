@@ -527,12 +527,12 @@ def run_filters(cfg: dict, progress=None) -> dict:
         recipe["white_balance"] = cfg["white_balance"]
     if cfg.get("camera_to_linear_rgb") is not None:
         recipe["camera_to_linear_rgb"] = cfg["camera_to_linear_rgb"]
-    if hasattr(develop, "EDGES"):
-        # AEL 1.5.0 gives its filter step an inner limit and operators that lean less on the edges of the data.
-        # The connectors keep the operators of 1.4.2 (the inner limit has not been tried inside the two programs);
-        # the NRGF carries its corrected chain.
-        recipe["inner_limit"] = cfg.get("inner_limit", False)
-        recipe["edges"] = cfg.get("edges", "classic")
+    recipe["inner_limit"] = cfg.get("inner_limit", "auto")
+    recipe["edges"] = cfg.get("edges", "unbiased")
+    recipe["moon_margin_px"] = cfg.get("moon_margin_px", 0)
+    recipe["gates"] = "enforce"
+    if "nrgf_sky_sigma" in cfg:
+        recipe["nrgf_sky_sigma"] = cfg["nrgf_sky_sigma"]
     recipe_path = out / "filters_recipe.json"
     recipe_path.write_text(json.dumps(recipe, indent=1, ensure_ascii=False), encoding="utf-8")
     product = out / "ael"
@@ -956,6 +956,62 @@ def automatic_reference(meta: list[dict]) -> int:
     return candidates[len(candidates) // 2]
 
 
+def shared_radius(frames):
+    """Use the shortest retained exposure with a measured limb, in reference pixels."""
+    candidates = []
+    for frame in frames:
+        radius = frame.get("moon_radius_px")
+        if radius and np.isfinite(radius) and radius > 0:
+            scale = np.sqrt(abs(np.linalg.det(np.asarray(frame["reference_to_input"])[:, :2])))
+            candidates.append((float(frame["exposure_s"]), float(radius/scale), Path(frame["path"]).name))
+    if not candidates:
+        raise ValueError("No retained photo has a measured lunar radius. Include a short exposure with a clear limb.")
+    short = min(row[0] for row in candidates)
+    usable = [row for row in candidates if row[0] == short]
+    radius = float(np.median([row[1] for row in usable]))
+    for frame in frames:
+        scale = np.sqrt(abs(np.linalg.det(np.asarray(frame["reference_to_input"])[:, :2])))
+        frame["moon_radius_px"] = float(radius*scale)
+    return dict(radius_px=radius, exposure_s=short, measured_on=[row[2] for row in usable],
+                measured_radii_px=[row[1] for row in usable])
+
+
+def automatic_stack(count, colour=None):
+    return dict(canvas="reference", taper_start=.5, handover="gradual", entry="share", edges="common",
+                match_frames=count > 1, seams=True, moon_guard_px=2, limb_fade_px=12,
+                base_instant="middle", empty_pixels="keep", band_sigma_px=0, zone_colour=colour or {},
+                hot_pixels={"enabled": False})
+
+
+def stack_review(receipt):
+    params = receipt["parameters"]
+    seams = params["seams"]
+    corona = seams.get("corona", {})
+    single = len(params["frames"]) == 1
+    verdict = corona.get("verdict", "NOT JUDGED")
+    def long_exposure(line):
+        probe = line.get("probe", "")
+        if not probe.startswith("exposure"):
+            return False
+        return any(float(x) >= 1 for x in re.findall(r"[0-9]+(?:[.][0-9]+)?(?:e[+-]?[0-9]+)?", probe))
+
+    suspect = [line for line in seams.get("worst", []) if line.get("level") == "FAIL"
+               and abs(line.get("outside_limb_px", 1e9)) < 10 and long_exposure(line)]
+    stop = not receipt["gates"].get("one_moon_radius") or bool(suspect) or (
+        not single and verdict not in ("PASS", "WARN"))
+    empty = params["base_instant"]["empty_pixels_left"]
+    border = params["entry"].get("pixels_left_without_data_at_the_border", 0)
+    message = ("One photo. No change of frames to test." if single else
+               f"Seams in the corona: {verdict} ({corona.get('lines_found', 0)} lines). "
+               f"Whole field: {seams['verdict']} ({seams['lines_found']} lines).")
+    message += f" Missing pixels near the Moon: {empty}. Outside common coverage: {border}."
+    if empty:
+        message += (" An uneven dark edge can be missing data. Check the shortest exposures, saturation, "
+                    "registration and exclusions in the receipt. Dark frames cannot restore clipped light.")
+    return dict(stop=stop, message=message, missing_near_moon=empty, border_pixels=border,
+                long_exposure_alerts=suspect, corona=corona, full_field=seams["verdict"])
+
+
 def run_master(cfg: dict) -> dict:
     paths = [Path(value).expanduser().resolve() for value in cfg["frames"]]
     if not paths:
@@ -1128,11 +1184,11 @@ def run_master(cfg: dict) -> dict:
             if calibration["frames"][index][key]:
                 frame[key] = str(out / "calibration" / calibration["frames"][index][key])
         frames.append(frame)
-    recipe = {"geometry": json.loads(geometry.to_json()),
-              "frames": frames, "stack": {"canvas": "reference", "taper_start": 0.8,
-              "moon_guard_px": 2, "limb_fade_px": 4, "band_sigma_px": 0,
-              "base_instant": "middle", "empty_pixels": "keep",
-              "hot_pixels": {"enabled": False}}, "note": "PixInsight automated metadata and measured registration"}
+    radius_info = shared_radius(frames)
+    options = dict(cfg.get("filter_options") or {})
+    colour = {k: options[k] for k in ("white_balance", "camera_to_linear_rgb") if k in options}
+    recipe = {"geometry": json.loads(geometry.to_json()), "frames": frames, "stack": automatic_stack(len(frames), colour),
+              "note": "PixInsight automated metadata and measured registration"}
     recipe_path = out / "stack_recipe.json"
     recipe_path.write_text(json.dumps(recipe, indent=1, ensure_ascii=False), encoding="utf-8")
     master_dir = out / "master"
@@ -1142,6 +1198,9 @@ def run_master(cfg: dict) -> dict:
         raise RuntimeError(f"AEL stack gate failed: {ael_receipt['gates']}")
     images = [{"name": "linear", "kind": "linear", "path": result["files"]["tiff"], "view": "AEL_LINEAR_MASTER"}]
     filter_result = None
+    review = stack_review(ael_receipt)
+    if cfg.get("run_filters", True) and review["stop"]:
+        raise RuntimeError(f"Filters stopped. {review['message']} See {result['receipt']}")
     if cfg.get("run_filters", True):
         filter_cfg = dict(cfg.get("filter_options") or {})
         filter_cfg.setdefault("photoshop_layers", cfg.get("photoshop_layers", False))
@@ -1152,6 +1211,7 @@ def run_master(cfg: dict) -> dict:
         images += filter_result["images"]
     receipt = {"product": "PixInsight AEL linear master workflow", "runtime": runtime(),
                "recipe": str(recipe_path), "ael_receipt": result["receipt"], "metadata": meta,
+               "shared_radius": radius_info, "stack_review": review,
                "camera_levels": [dict(level, path=str(path)) for path, level in zip(paths, levels)],
                "calibration": calibration,
                "geometry_source": "measured on the reference frame" if geometry_report else "given",

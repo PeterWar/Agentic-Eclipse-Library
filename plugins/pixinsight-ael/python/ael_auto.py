@@ -34,6 +34,7 @@ import ael
 from ael import calibrate, stack
 from ael.geometry import EclipseGeometry, find_disc, fit_limb
 
+from ael_workflow import automatic_stack, shared_radius, stack_review
 from ael_workflow import CREDIT, LUNAR_RATE_ARCSEC_PER_S, MOON_RADIUS_MIN_ARCSEC, RAW_EXTENSIONS, runtime
 
 # The top of each RAW range is left out of the stack: some sensors stop being linear well before they clip (the
@@ -1015,7 +1016,7 @@ def unique_files(values) -> list[Path]:
         if path.is_file() and path.suffix.lower() in RAW_EXTENSIONS and str(path) not in seen:
             seen.add(str(path))
             answer.append(path)
-    return answer
+    return sorted(answer, key=lambda p: (p.name.casefold(), str(p)))
 
 
 def analyse(raw_files, calibration_files, work: Path, progress=Progress(None), darks=(), flats=()) -> dict:
@@ -1024,6 +1025,8 @@ def analyse(raw_files, calibration_files, work: Path, progress=Progress(None), d
     measured, and one that is not what it was chosen as is left out, with the reason."""
     t_start = time.time()
     lights_in = unique_files(raw_files)
+    if len({p.name.casefold() for p in lights_in}) != len(lights_in):
+        raise ValueError("Two selected lights have the same file name. Give each light a distinct name before stacking.")
     taken = {str(q) for q in lights_in}
     darks_in = [p for p in unique_files(darks) if str(p) not in taken]
     taken |= {str(q) for q in darks_in}
@@ -1372,6 +1375,8 @@ def decide(analysis: dict) -> dict:
                        corona_theta_deg=math.degrees(measured[k]) if use[k] else None,
                        theta_deg=math.degrees(theta), shift=shift.tolist(), canvas_moon=line[k].tolist(),
                        matrix=row_matrix(theta, shift))
+            if not use[k]:
+                row["excluded"] = "no independent corona registration: " + str(row["corona_gates"])
             if use[k]:
                 row["residual_px"] = float(fit["residual_norm"][k])
                 if fit["residual_norm"][k] > limit:
@@ -1471,6 +1476,7 @@ def decide(analysis: dict) -> dict:
     ratio, ratio_note = eclipse_ratio(reference["time"])
     moon_radius = float(np.median(radii))
     for row in report["used"]:
+        row["measured_moon_r"] = row.get("moon_r")
         if not row.get("moon_r"):
             row["moon_r"] = moon_radius
     report["moon_radius_px"] = moon_radius
@@ -1516,6 +1522,10 @@ def measure_photometry(analysis: dict, decision: dict, progress=Progress(None)) 
                                f"{100 * (r or 0):.0f} %): sunlight scattered near a contact, or a cloud")
             analysis["excluded"].append(dict(file=row["file"], reason=row["excluded"]))
             kept.remove(row)
+    else:
+        # The third rejection changed the list. Never zip the old gains to a shorter list.
+        names = [row["file"] for row in kept]
+        solved = solve_gains([row["grid"] for row in kept], names.index(reference))
     # The gains go to the stack only when the sky changed during the totality (thin clouds or haze: frames more than
     # 3 % apart once their gains are fitted): there they remove the steps where each exposure saturates. Under a clear
     # sky the nominal exposure times are kept: the gain fit then carries more of its own bias (the blur of the inner
@@ -1691,7 +1701,16 @@ def run_auto(cfg: dict) -> dict:
         # left within the guard of every limb, near the two points where the limb slides sideways, lies under the
         # margin that the filters keep around the Moon.
         canvas_moons = np.array([row["canvas_moon"] for row in rows])
-        moon_r = decision["moon_radius_px"]
+        for frame, row in zip(frames, rows):
+            frame["moon_radius_px"] = row.get("measured_moon_r", row["moon_r"])
+        radius_info = shared_radius(frames)
+        moon_r = radius_info["radius_px"]
+        decision["sun"]["radius_px"] *= moon_r / decision["moon_radius_px"]
+        decision["sun"]["radius_how"] = "Scaled from the shared lunar radius of the shortest retained limb fits"
+        decision["moon_radius_px"] = moon_r
+        decision["shared_radius"] = radius_info
+        for frame, row in zip(frames, rows):
+            row["moon_r"] = frame["moon_radius_px"]
         far = max((float(np.hypot(*(a - b))) for a in canvas_moons for b in canvas_moons), default=0.0)
         shape = tuple(analysis["shape"])
         date = reference["time"].strftime("%Y-%m-%d") if reference["time"] else "unknown date"
@@ -1708,15 +1727,13 @@ def run_auto(cfg: dict) -> dict:
         # radius, and the shorter exposure covers what the longer one gives up.
         photometry = analysis["photometry"]
         taper = 0.5
-        recipe = {"geometry": json.loads(stack_geometry.to_json()), "frames": frames,
-                  "stack": {"canvas": "reference", "taper_start": taper, "handover": HANDOVER,
-                            "moon_guard_px": 2, "limb_fade_px": 4,
-                            "base_instant": "middle", "empty_pixels": "keep",
-                            "band_sigma_px": 0,
-                            "hot_pixels": {"enabled": True, "dithered": True, "by_exposure": True,
-                                           "gain_e_per_dn": 1e6}
-                            if dither["dithered"] else {"enabled": False}},
-                  "note": f"AEL {name} connector: every value measured on the files (see the connector's receipt)"}
+        colour = daylight_colour(Path(reference["path"]))
+        zone_colour = {k: colour[k] for k in ("white_balance", "camera_to_linear_rgb")} if colour else {}
+        settings = automatic_stack(len(frames), zone_colour)
+        if dither["dithered"]:
+            settings["hot_pixels"] = {"enabled": True, "dithered": True, "by_exposure": True, "gain_e_per_dn": 1e6}
+        recipe = {"geometry": json.loads(stack_geometry.to_json()), "frames": frames, "stack": settings,
+                  "note": f"AEL {name} connector. Measured values and assumptions are in the receipt."}
         if dust.get("applied"):
             recipe["stack"]["defects"] = dust["path"]
         recipe_path = work / "stack_recipe.json"
@@ -1733,6 +1750,21 @@ def run_auto(cfg: dict) -> dict:
         stack_receipt = json.loads(Path(stacked["receipt"]).read_text())
         if not all(stack_receipt["gates"].get(k) for k in ("observed_support", "nothing_outside_data")):
             raise RuntimeError(f"AEL stack gate failed: {stack_receipt['gates']}")
+        review = stack_review(stack_receipt)
+        review.update(shortest_used_s=min(row["exposure_s"] for row in rows),
+                      shortest_selected_s=min((f["exposure_s"] for f in analysis["files"].values()
+                                               if f["chosen_as"] == "light" and f["exposure_s"] > 0), default=None))
+        if review["shortest_selected_s"] and review["shortest_selected_s"] < review["shortest_used_s"]:
+            review["message"] += " The shortest selected exposure was excluded."
+        if review["stop"]:
+            details = out / "details"
+            details.mkdir()
+            shutil.copy2(stacked["receipt"], details / "stack_receipt.json")
+            shutil.copy2(recipe_path, details / "stack_recipe.json")
+            (out / "AEL receipt.json").write_text(json.dumps(dict(status="filters stopped", runtime=runtime(),
+                stack_review=review, registration=decision, left_out=analysis["excluded"]), indent=1, default=str),
+                encoding="utf-8")
+            raise RuntimeError(f"Filters stopped. {review['message']} See {out / 'AEL receipt.json'}")
         clock["stacked"] = time.time()
 
         # Filters: AEL's default layers over the display base, in the colours of the camera set to daylight.
@@ -1746,7 +1778,6 @@ def run_auto(cfg: dict) -> dict:
                                                       f"corona comes from the frames that show it clear of their limb.")
         filter_geometry_path = work / "geometry_filters.json"
         filter_geometry.to_json(filter_geometry_path)
-        colour = daylight_colour(Path(reference["path"]))
         linear = np.load(stacked["files"]["linear"])
         scale = display_scale(linear, np.load(stacked["files"]["valid"]), np.load(stacked["files"]["coverage"]),
                               filter_geometry, colour)
@@ -1764,12 +1795,10 @@ def run_auto(cfg: dict) -> dict:
                       "note": f"AEL {name} connector: AEL's default filter layers over the display base"}
         if colour:
             layers_cfg.update(white_balance=colour["white_balance"], camera_to_linear_rgb=colour["camera_to_linear_rgb"])
-        if hasattr(develop, "EDGES"):
-            # AEL 1.5.0 gives its filter step an inner limit and operators that lean less on the edges of the data.
-            # The connectors keep the operators of 1.4.2 (the inner limit has not been tried inside the two programs);
-            # the NRGF carries its corrected chain.
-            layers_cfg.update(inner_limit=False, edges="classic")
+        layers_cfg.update(inner_limit=True, edges="unbiased", moon_margin_px=0, gates="enforce")
 
+        if "nrgf_sky_sigma" in cfg:
+            layers_cfg["nrgf_sky_sigma"] = cfg["nrgf_sky_sigma"]
         state = {"done": 0}
 
         def filter_progress(message):
@@ -1808,6 +1837,15 @@ def run_auto(cfg: dict) -> dict:
             shutil.move(str(filters_dir / "PIXELMATH.md"), str(out / "PIXELMATH.md"))
             images = [{"name": "linear", "kind": "linear", "path": str(linear_tif), "view": "AEL_LINEAR_MASTER"}]
             images += [dict(image, path=str(out / "layers" / Path(image["path"]).name)) for image in layered["images"]]
+        core_path = filters_receipt_path.parent / "inner_limit_core.npy"
+        core = np.load(core_path)
+        core_hash = hashlib.sha256(np.ascontiguousarray(core, bool)).hexdigest()
+        if total > 1 and core_hash != review["corona"].get("core_sha256"):
+            raise RuntimeError("The stack and filters disagree on which pixels are corona. Check geometry and colour.")
+        review["filter_core_sha256"] = core_hash
+        review["message"] += " Filters: " + gates["verdict"] + "."
+        if gates.get("switched_off_by_a_gate"):
+            review["message"] += " Switched off: " + ", ".join(gates["switched_off_by_a_gate"]) + "."
         clock["filtered"] = time.time()
 
         # What the user keeps: the layered image, the linear master, a preview and the receipts. The rest was temporary.
@@ -1822,6 +1860,11 @@ def run_auto(cfg: dict) -> dict:
         for source, detail in ((recipe_path, "stack_recipe.json"), (Path(stacked["receipt"]), "stack_receipt.json"),
                                (filters_receipt_path, "filters_receipt.json"), (filter_geometry_path, "geometry.json")):
             shutil.copy2(source, details / detail)
+        for filename in ("inner_limit_map.png", "inner_limit_core.npy"):
+            shutil.copy2(filters_receipt_path.parent / filename, details / filename)
+        for key in ("empty", "seams_png"):
+            if key in stacked["files"]:
+                shutil.copy2(stacked["files"][key], details / Path(stacked["files"][key]).name)
         layers = [{"name": "Background", "mode": "normal", "opacity": 1.0, "visible": True},
                   {"name": "Linear reference / receipt scale", "mode": "normal", "opacity": 1.0, "visible": False},
                   {"name": "00 Display base", "mode": "normal", "opacity": 1.0, "visible": True}]
@@ -1844,7 +1887,8 @@ def run_auto(cfg: dict) -> dict:
                        exposures=sorted({row["exposure_s"] for row in used}),
                        darks=len(analysis["calibration"]["darks"]),
                        flat=bool(analysis["calibration"]["flat"]), left_out=len(analysis["excluded"]))
-        receipt = {"product": f"AEL {name} connector: RAW files to " +
+        summary["quality"] = review["message"]
+        receipt = {"stack_review": review, "product": f"AEL {name} connector: RAW files to " +
                               ("a layered PSB" if program == "photoshop" else "filter layers and a PixelMath composite"),
                    "credit": CREDIT, "runtime": runtime(), "program": name, "summary": summary,
                    "files": [{k: (str(v) if k == "time" else v) for k, v in f.items()} for f in analysis["files"].values()],
