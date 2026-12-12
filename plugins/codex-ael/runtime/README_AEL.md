@@ -383,6 +383,13 @@ chain over the annuli the Moon cuts), the FNRGF layer (`fnrgf`) and four gates (
 `gramophone`, `zones_against_truth`). `python -m ael filters` uses the map, the clean input, the unbiased operators
 and the inner-limit gate by default, and prints a verdict
 ([`docs/INNER_LIMIT.md`](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.6.0/docs/INNER_LIMIT.md)).
+## What is new in 1.6.1
+
+The [PixInsight and Photoshop packages](https://github.com/PeterWar/Agentic-Eclipse-Library/releases/tag/v1.6.1)
+adjust the weights of partially sampled sensor edges in shared-field RAW stacks. Missing
+samples stay excluded. Noise can still vary at the edge. A failed corona check still stops
+filtering and gives the peak pixel when recorded. See the [method and limits](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.6.1/docs/SEAMS.md#shared-sensor-edges-in-161).
+
 ## What is new in 1.6.0
 
 The [PixInsight and Photoshop packages](https://github.com/PeterWar/Agentic-Eclipse-Library/releases/tag/v1.6.0)

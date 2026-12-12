@@ -807,3 +807,87 @@ def test_cancel_is_delivered_during_matching_before_stack_output():
                 raise InterruptedError("cancelled")
         raises(InterruptedError,lambda: stack_from_config(config, root/'out',progress=cancel))
         assert not (root/'out').exists()
+
+
+def test_shared_sensor_edges_keep_exposure_shares_and_still_detect_clipping():
+    """The light and exposure mix of a flat field reach the last observed pixel."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        frames, geo = _sensor_pair(root, offset=-1., bayer=True)
+        geo.update(sun_radius_px=55., moon_radius_px=56.)
+        for i, f in enumerate(frames):
+            f.update(moon_radius_px=56., exposure_s=1. if i == 0 else .5, white=16000.)
+            np.save(root/f['path'], np.full((256, 256), 5000*f['exposure_s'], np.float32))
+        options = dict(entry='share', edges='common', handover='gradual', taper_start=.5, limb_fade_px=12)
+        for canvas in ('reference', 'union'):
+            for match in (False, True):
+                run, rec, _ = _stack(root, canvas+str(match), frames, geo, canvas=canvas,
+                                     match_frames=match, **options)
+                s = rec['parameters']['seams']
+                valid = np.load(run['files']['valid'])
+                linear = np.load(run['files']['linear'])
+                weight = np.load(run['files']['weight'])
+                assert not valid[:, 0].any()
+                assert valid[128, 255] and not valid[:, 256:].any() and np.all(linear[valid] == 5000)
+                assert np.all(weight[128, 253:256] == 1.5)
+                assert np.allclose(np.load(run['files']['effective_frames'])[128, 253:256], 1.8)
+                assert s['corona']['verdict'] == 'PASS' and s['corona']['lines_found'] == 0
+                assert s['mismatch'] == .02 and s['fail_at'] == .003
+        # A real brightness transition still changes the mix of exposures inside the field.
+        for f in frames:
+            a = np.load(root/f['path'])
+            a[52:191, 198:230] = 14500*f['exposure_s']
+            np.save(root/f['path'], a)
+        _, rec, _ = _stack(root, 'bright', frames, geo, **options)
+        cor = rec['parameters']['seams']['corona']
+        assert cor['verdict'] == 'FAIL' and any(r['level'] == 'FAIL' and
+            192 < r['at_xy'][0] < 236 and 45 < r['at_xy'][1] < 198 for r in cor['worst'])
+
+
+def test_partial_support_keeps_physical_losses_and_separates_green_phases():
+    from ael.stack import _resample_frame, resample_frame
+    pattern = np.array([['R', 'G'], ['G', 'B']])
+    raw = np.full((16, 16), 100., np.float32)
+    ratio = np.full_like(raw, .1)
+    x = np.array([[0, 0, 4]], np.float32)
+    y = np.array([[2, 3, 4]], np.float32)
+    hot = [np.zeros((8, 8), bool) for _ in range(4)]
+    common = np.ones_like(x, bool)
+
+    def check():
+        rgb, support, geo, taper, (edge, fraction) = _resample_frame(
+            raw, ratio, pattern, x, y, hot, .8, common)
+        assert np.array_equal(edge, [0, 1]) and np.all(geo == [[.5, .5, 1.]])
+        old = resample_frame(raw, ratio, pattern, x, y, hot=hot)
+        for actual, expected in zip((rgb, support, geo, taper), old):
+            assert np.array_equal(actual, expected)
+        return support, fraction
+
+    support, fraction = check()
+    assert np.all(support == [[.5, .5, 1.]]) and np.all(fraction == 1)
+    # A missing half-footprint green phase counts as missing even beside a full green.
+    hot[1][1, 0] = True
+    support, fraction = check()
+    assert support[0, 0] == .5 and fraction[0] == .5
+    # Loss of half the remaining blue support disqualifies this frame at the edge,
+    # even though its relative fraction alone would still be large enough.
+    ratio[1, 1] = 1.
+    support, fraction = check()
+    assert support[0, 0] == .25 and fraction[0] == .5
+
+
+def test_relative_support_at_all_four_edges_and_corners():
+    from ael.stack import _resample_frame, _sensor_support
+    for h, w in ((30, 32), (31, 33)):
+        for pat in (None, np.array([['R','G'],['G','B']]), np.array([['G','B'],['R','G']])):
+            a = np.full((h, w) if pat is not None else (h, w, 3), 500., np.float32)
+            y, x = np.mgrid[:h, :w].astype(np.float32)
+            for dx, dy in ((0, 0), (.5, -.5), (-.5, .5), (1, -1), (-1, 1), (.25, .75)):
+                common = _sensor_support(x+dx, y+dy, (h, w), pat is not None)
+                rgb, support, geo, _, (edge, fraction) = _resample_frame(
+                    a, a/10000, pat, x+dx, y+dy, None, .8, common)
+                assert np.array_equal(common, geo >= .5)
+                wt = support.copy()
+                wt.flat[edge] = fraction
+                assert np.all(wt[common] == 1) and np.all(rgb[common] == 500.)
+                assert not np.any(wt[~common] != support[~common])

@@ -128,6 +128,25 @@ clockwise, and the distance from the limb grows downwards, from the first judged
 the stack recipe: `"frame_mismatch"` (0.02) and `"seams"` (`true`; `false` turns the check off — it costs one float32 map of
 the canvas per label, about seven for a ladder of five exposures).
 
+## Shared sensor edges in 1.6.1
+
+With `"entry": "share"` and `"edges": "common"`, interpolation can lose neighbours at a
+sensor boundary. In earlier releases that loss could change the relative weight of a frame
+even on a uniform scene. AEL still requires at least half the geometric footprint of each
+plane and at least half the absolute valid support of each colour. For the final weight,
+each plane's valid support is divided by its available geometric support. The two green
+fractions are averaged, then the least supported colour sets one weight for all colours.
+Bad and saturated samples stay out. The gain fit and the support and coverage maps keep
+their original absolute support. The optional fill beside the Moon is unchanged.
+
+Weights and linear values at partial footprints can differ from previous releases.
+A partial footprint can have more noise. The normalized fraction measures validity,
+not inverse variance. Stacks using individual frame edges or weight entry are unchanged.
+The seam thresholds are unchanged. A failed corona check still stops both RAW connectors.
+When a failing peak is recorded, the connectors report its zero-based position and, with
+the canvas dimensions, its distance to the nearest image edge. A peak in the second row
+can reflect a change in the first. Distance alone does not establish a cause.
+
 ## How to read the verdict
 
 ### Of `ael stack` (the cause: its own weights)
