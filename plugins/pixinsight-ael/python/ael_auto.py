@@ -1742,12 +1742,16 @@ def run_auto(cfg: dict) -> dict:
         recipe_path.write_text(json.dumps(recipe, indent=1, ensure_ascii=False), encoding="utf-8")
         total = len(frames)
 
+        steps = total * (2 if settings["match_frames"] else 1)
+
         def stack_progress(message):
             text = str(message)
-            if text.startswith("stack ") and "/" in text:
-                done = int(text.split()[1].split("/")[0])
-                progress("Stacking", done, total, text.split(": ", 1)[-1])
-        progress("Stacking", 0, total)
+            if text.startswith(("stack ", "match ")) and "/" in text:
+                matching = text.startswith("match ")
+                done = int(text.split()[1].split("/")[0]) + (0 if matching else steps - total)
+                prefix = "Matching " if matching else ""
+                progress("Stacking", done, steps, prefix + text.split(": ", 1)[-1])
+        progress("Stacking", 0, steps)
         stacked = stack.stack_from_config(recipe_path, work / "stack", progress=stack_progress)
         stack_receipt = json.loads(Path(stacked["receipt"]).read_text())
         if not all(stack_receipt["gates"].get(k) for k in ("observed_support", "nothing_outside_data")):

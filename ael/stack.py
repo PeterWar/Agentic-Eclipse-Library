@@ -1063,7 +1063,10 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
             raise FileExistsError(f'{out} exists: every run writes a new folder')
         if match and _fields is None and len(frames) > 1:
             progress('matching the frames: a first pass measures every frame against the stack of all')
-            _fields = stack_from_config(config_path, out_dir, progress=lambda *a, **k: None, _probe=True)
+            def first_pass(line):
+                if str(line).startswith("stack "):
+                    progress("match " + str(line)[6:])
+            _fields = stack_from_config(config_path, out_dir, progress=first_pass, _probe=True)
         out.mkdir(parents=True, exist_ok=False)
     h, w = shape
     # Float64 accumulators avoid order-dependent loss in HDR exposure ladders.
@@ -1216,7 +1219,7 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
             coarse_num += cw[...,None]*low; coarse_den += cw
             rgb = rgb-low
         if coarse is not None:
-            # Cells straddling a clipped prominence or the common sensor edge must
+            # Cells crossing a clipped prominence or the common sensor edge must
             # compare the same light twice. Keep one bit per sample until then.
             lum = (rgb[...,0]+2*rgb[...,1]+rgb[...,2])/4
             full = (fine_weight > 0) & (taper >= .999) & (d > guard+fade) & np.isfinite(lum)
