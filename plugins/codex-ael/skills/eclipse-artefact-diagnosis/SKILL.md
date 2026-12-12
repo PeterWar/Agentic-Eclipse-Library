@@ -17,3 +17,14 @@ Start from the user's marked defect and the available data lineage. Read [field 
 
 No cosmetic blur, filled gaps, mirrored texture, repainted stars, altered lunar geometry or borrowed reference pixels. Do not loosen a threshold to pass a candidate. For corrections that change a familiar colour or look, show the proposed full-canvas comparison and obtain the user's choice before adopting it. Use [the recipe guide](../../docs/DEVELOP.md) to regenerate maintained AEL stages; historical scripts are not bundled or guaranteed to replay.
 
+
+
+Before stacking, run `python -m ael coverage --config stack.json` and ask which instant to show.
+Use the stack template with gradual handover, entry by share, common sensor edges and frame matching
+for a single-band exposure ladder. Preserve unobserved pixels. Read both [seam verdicts](../../docs/SEAMS.md).
+Stop before filtering on a failed corona check. Report unjudged areas and inspect warnings.
+Measure one radius on short exposures in reference coordinates. The native
+`moon_radius_px` is this radius times the square root of the absolute determinant of the 2 by 2
+linear part of `reference_to_input`. Keep each centre. A failing long-exposure line within
+10 pixels of the limb needs a radius, saturation and map check before filtering, even if the
+corona-only map excludes it. See [the edge guide](../../docs/INNER_CORONA.md).

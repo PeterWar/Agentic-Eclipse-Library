@@ -26,10 +26,10 @@ SHARED = ["LICENSE", "docs", "examples", "skills", "assets/synthetic-workflow.pn
 SKIP = {".DS_Store", "__pycache__"}
 EXCLUDE = {Path("skills/eclipse-astrophotography/agents/openai.yaml")}  # Codex interface metadata
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 WHEEL = f"agentic_eclipse_library-{VERSION}-py3-none-any.whl"
 WHEEL_URL = f"https://github.com/PeterWar/Agentic-Eclipse-Library/releases/download/v{VERSION}/{WHEEL}"
-WHEEL_SHA256 = "88d9aed00cf37558842fb6c6cbe7af85c0863b24a0ee7bc4dded77cae11dce1a"
+WHEEL_SHA256 = "32113926f3d32e31a6a3450ee9d3fcecdd6e229342aaf9169216a5b8fe75dfd3"
 RELEASE_URL = f"https://github.com/PeterWar/Agentic-Eclipse-Library/releases/tag/v{VERSION}"
 
 MANIFEST = {

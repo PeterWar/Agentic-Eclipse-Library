@@ -19,3 +19,14 @@ Run `stack --config RECIPE --out NEW_DIR` through the launcher. Check the linear
 
 For differential extinction under a low Sun, read the extinction section and [template](../../examples/extinction_config_template.json). Subtract the sky and use a measured extinction coefficient on the linear stack; sky/extinction degeneracy must be declared. Rebuild dependent layers. See [field lessons](../../docs/FIELD_LESSONS.md) for failed controls and limitations.
 
+
+
+Before stacking, run `python -m ael coverage --config stack.json` and ask which instant to show.
+Use the stack template with gradual handover, entry by share, common sensor edges and frame matching
+for a single-band exposure ladder. Preserve unobserved pixels. Read both [seam verdicts](../../docs/SEAMS.md).
+Stop before filtering on a failed corona check. Report unjudged areas and inspect warnings.
+Measure one radius on short exposures in reference coordinates. The native
+`moon_radius_px` is this radius times the square root of the absolute determinant of the 2 by 2
+linear part of `reference_to_input`. Keep each centre. A failing long-exposure line within
+10 pixels of the limb needs a radius, saturation and map check before filtering, even if the
+corona-only map excludes it. See [the edge guide](../../docs/INNER_CORONA.md).

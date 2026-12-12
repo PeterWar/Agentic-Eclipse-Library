@@ -9,9 +9,11 @@ working directory. Every output directory must be new.
 ```sh
 pip install ".[raw,photoshop]"
 ael selftest
-ael stack --config stack.json --out stack_run/
+ael stack --config stack.json --out stack_run/           # read its "seams:" lines before filtering
 ael extinction --config extinction.json --out ext_run/   # optional: low Sun
 ael filters --config filters.json --out filter_run/
+ael seams --input stack_run/linear.npy --against previous_run/linear.npy --geometry stack_run/geometry.json \
+          --valid stack_run/valid.npy --out seams_run/   # after a change of recipe: the lines it introduced along the limb
 ```
 
 ## Stack recipe
@@ -31,7 +33,7 @@ Each frame supplies:
 | `black`, `white` | Measured native DN, scalars or native-shaped arrays; never guessed from libraw |
 | `linearity_fraction` | Linear ceiling as fraction above black, default .95; **measure it for your camera** |
 | `reference_to_input` | 2x3 affine, **reference pixel centres → native input pixel centres**, full resolution |
-| `moon_xy`, `moon_radius_px` | Moon geometry of this exposure in its native visible sensor coordinates |
+| `moon_xy`, `moon_radius_px` | Moon geometry of this exposure in its native visible sensor coordinates. **One radius in reference pixels**. Set each native radius to that value times the square root of the absolute determinant of the linear 2 by 2 part of `reference_to_input`: the Moon keeps its size during a totality. Measure it on the shortest exposures, where nothing burns; on a long exposure the inner corona spills over the limb and the disc measures smaller. Each frame keeps its own `moon_xy`. `ael coverage` and `ael stack` say so when the radii differ by more than 1 px (a line `moon: WARN`, `parameters.moon_radius`, gate `one_moon_radius`): such a frame is taken to show corona where it shows its own Moon |
 | `dark` | Optional pedestal-inclusive master dark in native DN, matched to exposure and ISO; default black |
 | `flat` | Optional positive, normalised flat in native geometry; divided before resampling |
 | `flux_scale` | Measured positive scalar relative throughput, default 1 |
@@ -57,6 +59,25 @@ normalised interpolation. No reconstruction is made where every exposure clips.
 
 `stack` settings:
 
+- `base_instant` (**required**): the instant whose Moon the picture shows. `"first"`, `"middle"` or `"last"` of
+  the Moon's path over the frames; `{"frame": name or index}`; `{"position": p}` (0 the first Moon, 1 the last;
+  outside 0..1 the path is prolonged); or `{"moon_xy": [x, y]}` in reference pixels (with `"moon_radius_px"` if
+  it is not the frames' median). **Ask the user; do not choose for them.** Its Moon goes to `geometry.json`.
+  A frame may carry `time_s`: with it in every frame, "first" is the earliest, not the first of the list.
+- `empty_pixels`: what to do when corona beside the base Moon is within `moon_guard_px` of the limb in every
+  frame. `"stop"` (default): nothing is stacked and the message says what to tell the user. `"keep"`: those
+  pixels stay without data (`empty.npy`). `"fill"`: they take the corona of the frames that show them beside
+  their own limb, from `fill_min_distance_px` of it (0): observed light blurred by the limb (`limb_fill.npy`).
+  Pixels that every frame has under its Moon cannot be filled.
+  **The filled pixels are darker than the corona beside them, and `"fill"` does not correct it.** The limb takes
+  light from the pixels next to it (2026 train, measured where later frames give the truth: half at the limb, a
+  quarter at 1 px, a tenth at 2 px), and a detail filter draws a line along that step. Look at the first pixels
+  beside the Moon in every filter layer before delivering, and say what you see. Dividing that loss out needs
+  each frame's own limb to a fifth of a pixel, lunar relief included: with a circle or an ellipse the loss at
+  1 px went from 0.55 to 0.84 between 15-degree sectors; with the relief, from 0.72 to 0.79. It also needs the
+  limb of each colour (a low Sun shifts the red and the blue Moon by half a pixel) and the camera's own colour
+  matrix, not a fitted one. The library does not do this yet. `ael coverage --config stack.json` prints the
+  table of base instants without reading a pixel: run it first.
 - `canvas`: `"union"` (default) or `"reference"`; no inferred crop or new field choice.
 - `taper_start`: begin saturation taper at this fraction of the linear ceiling (.8).
 - `handover`: how an exposure gives way to the next shorter one across its taper.
@@ -67,8 +88,63 @@ normalised interpolation. No reconstruction is made where every exposure clips.
   of the next shorter exposure has at the middle of the taper, so the shorter one
   takes over across the whole taper. Filters that normalise by the local noise
   (WOW, ACHF) draw a sudden change of grain as a contour along the isophotes.
-- `moon_guard_px`, `limb_fade_px`: exclusion and weighting ramp outside each Moon
-  (2 and 4 native pixels by default). These are data-dependent recipe choices.
+  `"exposure"` also changes the light there: if the frames of one exposure are 2 %
+  off the others, the stack keeps a fold of about 0.2 % along that isophote, and the
+  detail filters draw it as a line all around the Sun. `ael stack` warns of it by
+  itself (see "Seams" below). The template and both connectors use `"gradual"`.
+- `moon_guard_px`, `limb_fade_px`: exclusion and ramp outside each Moon
+  (2 and 4 native pixels by default). These are data-dependent recipe choices: **choose the guard from the
+  measured blur of your limb**, not from the default (see "The limb margin" below). With `"entry": "share"` the ramp
+  is the length along which a frame's share rises, also from the border of its sensor: use 12.
+- `entry`: how a frame comes in from its own borders (its limb plus the guard, the edge of its sensor, its burnt
+  pixels). `"weight"` (default, the only one up to 1.5.0): its weight rises along `limb_fade_px`, from its limb
+  only. That is enough when every frame has about the same exposure. With a ladder of exposures it is not, however
+  long the ramp: a frame of 1/8 s that comes in where only bursts of 1/3200 s were weighs hundreds of times more
+  than all of them, so it takes the pixel over in a fraction of a pixel, and the stack keeps a fold there. A frame
+  also ends at once at the border of its sensor, which matters as soon as the mount drifts. `"share"`: where some
+  frame is coming in, the **share** of each frame is decided once all the frames are known. Every level of entry,
+  from 0 to 1, is split among the frames that have reached it in proportion to their weights
+  (`ael.stack.entry_shares`): a frame that comes in where others are settled gets its level times the share it
+  would have, however heavy it is, and where all come in together the weights are those of `"weight"`, the ones of
+  least noise. Beside the limb the level of a frame is its ramp as a fraction of the ramp of the frame farthest
+  in. Each frame also steps back from its own burnt pixels along `limb_fade_px`, in space. It keeps the
+  pixels where some frame is coming in, of every frame, in memory (0.7 GiB for 67 frames of 32 megapixels; it
+  stops above 6 GiB), and is not available with two bands. The template and both RAW connectors select `"share"`. Each pass also keeps one bit per sample for comparing identical pixels.
+- `edges` (with `"entry": "share"`): what happens at the edges of the sensors, which end elsewhere in every frame
+  as soon as the mount drifts. `"common"` (default): the stack has data only where the sensor of **every** frame
+  has it. All the frames end together, none comes in alone, and nothing is left to draw; a ring as wide as the
+  frames drifted is left without data (18 to 21 px on the frames of 2026: 1.4 % of the canvas; the receipt says how
+  many pixels, `parameters.entry`). It stops if that keeps less than 90 % of what the frames cover: a frame that
+  points elsewhere is not a drift. `"own"`: every frame comes in from its own edges, by its own ramp whatever the
+  others do, and the frame that reaches farthest out on each side holds the rest (`ael.stack.edge_levels`). The
+  picture keeps that ring, and along a straight border nothing is drawn; but where the frames that reach farthest
+  on two sides are not the same (two of the four corners, when the drift is oblique) the border of the data is a
+  staircase of frame corners, and a short line stays there (2 lines of 33 px on the frames of 2026).
+- `match_frames` (default `false`): frames never agree exactly about the same place (the transparency and the
+  brightness of the sky change during the totality, an exposure time is a little off). With `true` the stack is
+  made twice: a first pass measures every frame against the stack of all in cells of 16 px, where the frame is
+  fully in and holds 100 DN or more, and the second divides each frame by that ratio, smoothed over 48 px
+  (`ael.stack.frame_fields`). Nothing is added and no value moves from one place to another. A frame with fewer
+  than 50 such cells (the short exposures of the contacts) gets one scale instead, from its cells of 15 DN or
+  more; one with neither is left as it is, and the seams verdict then keeps what the frames disagreed by before
+  the match. The receipt says which frames went each way (`parameters.match_frames`). It takes twice the time and
+  is not available with two bands. A matched stack is not for measuring the sky or the outer corona: the match
+  follows the sky of each frame. The template uses it.
+- `inner_limit_core` (optional): the map of what is not corona, for the second verdict of the seams check (see
+  "Seams" below): the `inner_limit_core.npy` that `ael filters` wrote for an earlier stack of the same canvas.
+  Without it the map is made from the stack itself.
+- `limb_loss` (optional): the light that a frame's blurred limb takes, declared so that `ael coverage` and
+  `ael stack` check the guard against it. `{"measured": [[distance_px, fraction lost], ...]}` from your frames,
+  or `{"psf_sigma_px": sigma}` for a Gaussian blur (a lower bound). It changes no pixel.
+- `seams` (default `true`): follow the weights of the stack and say whether they change frames abruptly anywhere
+  (see "Seams" below). `false` turns the check off; the verdict is then NOT JUDGED, which is not a pass.
+- `frame_mismatch`: the most that two frames disagree about the same pixel, as a fraction of the light. The fold
+  that the check predicts is this number times what the weights do. The stack
+  measures it (`parameters.frame_mismatch`, and a line `frames: where they overlap they disagree by … %`): per cell
+  of 16 px between 1.15 and 2.5 solar radii, the gap between the 5th and the 95th percentile of the ratios of the
+  frames to the stack; then the median over the cells. The check uses that, and never less than 0.02, which is
+  what is assumed when nothing can be measured. Declare a value only if you measured it better; do not lower it
+  to obtain a pass.
 - `hot_pixels`: optional `{ "enabled": true, "dithered": true, "threshold": 6,
   "persistence": .8, "read_noise_dn": 3, "gain_e_per_dn": 1 }`. Only enable for
   at least three dithered frames. Signed persistent residuals are normalised by
@@ -93,8 +169,101 @@ Outputs: `linear.npy` and float32 `linear.tif` (DN/s sensor RGB); `valid.npy`;
 `support.npy` (sum of usable interpolation support, without exposure/limb taper);
 `coverage.npy` (geometric sensor coverage, independent of saturation);
 `weight.npy`; `alpha.npy`; shifted `geometry.json`; and a hashed `receipt.json`.
+With more than one frame, also `effective_frames.npy` (how many frames make each pixel) and
+`seams.png` (the fold that the weights would draw; white is the level that shows as a line).
 There is no formal uncertainty map: the two-band variance is a weighting model,
 not a propagated absolute-photometry uncertainty budget.
+
+### Seams: the line a stack draws where it changes its frames
+
+Frames never agree exactly. Where the share of each frame in a pixel changes within a pixel or two along a curve,
+the stack keeps a fold of a few tenths of a percent that the detail filters draw as a fine line. `ael stack`
+follows its own weights and prints the verdict, which is also returned under `seams` and written to the receipt
+(`parameters.seams`, gate `no_seam_from_the_weights`):
+
+```
+seams: WARN · for frames that disagree by 2 % the weights make a fold of at most 0.240 % of the light across 1 px (FAIL: 0.3 % or more along 30 px; WARN: 0.1 % or more along 30 px)
+  WARN · fold · up to 0.240 % across 1 px, 1401.5 px long, 39.5 px outside the limb at 358 deg · shown by "exposure 0.008 s"
+  -> Where one exposure takes over from the next within a pixel or two (the lines shown by an "exposure" probe): set stack.handover to "gradual" and stack again.
+```
+
+PASS: go on. WARN: change the recipe as the message says and stack again, or go on and look at that place in the
+strongest filter layer. FAIL: do not filter that stack. NOT JUDGED (one frame, or the check turned off): not a
+pass. The stack is written in every case; the verdict does not stop the command, which exits with 0: read the
+`seams:` lines or `parameters.seams.verdict` and `parameters.seams.corona.verdict` in the receipt.
+
+A second line, `seams, corona only:`, is the same verdict without what is not corona: the limb and its rim, the
+chromosphere, prominences and beads, as the inner limit finds them (`ael.zones.inner_zones`, on this stack or
+from `stack.inner_limit_core`). There the light does change from one frame to the next, a seam is not a fault of
+the weights alone, and the detail filters do not act. **The corona verdict is the one that decides whether to
+filter**; the first one stays as it was, and the lines it lists outside the corona are told to the user
+(`parameters.seams.corona`, gate `no_seam_in_the_corona`). Both verdicts are WARN at best when corona beside the
+Moon was filled (`"empty_pixels": "fill"`): the border of that patch is not followed.
+
+`ael seams` looks for the effect on any image or layer: it unrolls the surroundings of the Moon and measures the
+fold along the radius, arc by arc, all around. It judges a **change**: give it the same image from the previous
+version or from another recipe (`--against`) and it fails on the lines that the change introduced and lists the
+ones it removed. Alone it only lists `CANDIDATES`, because real structure beside the limb (the chromosphere, a
+prominence, a star) reads like a seam or far more. On a filter layer or the saved picture (`--levels`), and on any
+real image, give it an arc that you accept by eye (`--reference-arc FROM TO`, degrees clockwise from the top): it
+warns above the largest fold of that arc and fails above twice it. `--exclude-arc` and `--protect` leave out what
+is not corona; `--arc-deg 2 --min-arc-deg 1.5` looks for lines shorter than 30 px. A layer that was not computed
+again from the new stack is judged with the picture that has it on as `--input` and the one that has it off as
+`--against`. It exits with 0 (PASS, WARN or CANDIDATES), 1 (FAIL) or 2 (NOT JUDGED). What it sees, what it does
+not, what was measured and what never to do: [`SEAMS.md`](SEAMS.md).
+
+### The limb margin: `moon_guard_px`
+
+**What happens.** Each frame enters the stack from `moon_guard_px` of its own limb, and its weight rises over the
+next `limb_fade_px`. What the frame shows there is taken as it is: the stack does not divide out the light that
+the frame's own limb takes. The Moon's edge is blurred by the optics and the air, so the dark disc takes light
+from the corona beside it. On one telescope, measured with its own frames, with a blur of sigma about 1.45 px,
+the limb took 9 % of the light at 2 px, 3 % at 3 px and 1 % at 4 px. A Gaussian blur of that sigma would take
+8 %, 2 % and 0.3 %. The measured loss falls more slowly, so measure it; do not work it out from the sigma alone.
+
+One frame's loss is a shallow groove along its own limb. Where several frames have their limb at almost the same
+place, their grooves add up. This happens with frames taken a few seconds apart, and on the two sides of the
+limb across the Moon's motion, where each limb slides along the last one. The corona just outside the guard is
+then darker by the loss at the guard. A detail filter (WOW, ACHF, any high-pass) draws that step as a line
+parallel to the limb. With the default guard of 2 px, that telescope's step was 9 %.
+
+**What to do.** One of these two:
+
+1. **Choose the guard from the measured loss.** Set `moon_guard_px` where the limb takes less than half a
+   percent of the light (0.5 %). On that telescope this is about 4.7 px, a little beyond its last measured
+   point.
+2. **Divide each frame by the loss of its own limb** before stacking. This needs each frame's limb to a fifth of
+   a pixel, per colour, lunar relief included (see `"fill"` above). The library does not do this yet.
+
+A wider guard costs data. With a base Moon at the first or the last instant, the band without clean data beside
+it widens with the guard. Run `ael coverage` again after changing it. The defaults (2 and 4 px) stay as they were,
+so that published recipes give the same stack; they are not a recommendation for your telescope.
+
+**Measuring the loss with your own photos.** The Moon moves during totality. A pixel that one frame shows near its
+limb, a frame taken some seconds earlier or later shows far from its own limb, without loss. The ratio of the two
+is the loss.
+
+1. Pick two frames of the same exposure, with the inner corona well exposed and not saturated, taken far enough
+   apart that the Moon moved at least 10 px between them.
+2. Stack each one alone onto the same canvas: a recipe with that frame only, `"canvas": "reference"`,
+   `"moon_guard_px": 0` and `"base_instant": {"frame": 0}`. Each output's `geometry.json` holds that frame's
+   Moon on the canvas. Use the same `moon_xy` and `moon_radius_px` as in the full recipe: an error in the limb
+   position is part of the loss that the stack will see.
+3. Call `ael.stack.limb_loss_profile(near, clean, near_moon, clean_moon, keep=mask)` with the two `linear.npy`
+   files and the two Moons as `(x, y, radius)`. It uses only the pixels that the clean frame shows at least 8 px
+   from its own limb. It returns `measured`: the fraction lost every 0.5 px from the near frame's limb, normalised
+   where both frames are clean (8–12 px). With `keep`, use only pure corona: leave out prominences, and the
+   chromosphere near second and third contact, which the Moon covers or uncovers between the two frames.
+4. Measure several arcs around the limb, and pairs at the start and the end of totality. Keep the largest loss.
+5. Write it in the recipe: `"limb_loss": {"measured": [[0.25, 0.41], [1.25, 0.22], ...]}`. If you only know the
+   blur of a star, `"limb_loss": {"psf_sigma_px": 1.45}` is a Gaussian edge: a lower bound.
+
+With `limb_loss` declared, `ael coverage` and `ael stack` report `limb_margin`: the loss at the guard, and the
+smallest guard where the loss is below 0.5 % (rounded up to 0.1 px). Between measured points the loss is
+interpolated. Beyond the last point it goes on with the decay of the last two points, which falls more slowly
+than a Gaussian tail, and the report says `extrapolated`. When the guard is smaller, both commands print a
+warning, and the stack receipt has the gate `moon_guard_beyond_declared_limb_loss: false`. The warning does not
+stop the stack and changes no pixel. Without `limb_loss`, the report says that the guard was not checked.
 
 ## Extinction recipe (optional)
 

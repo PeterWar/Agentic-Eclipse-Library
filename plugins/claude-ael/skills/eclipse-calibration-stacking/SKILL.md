@@ -5,7 +5,7 @@ description: Calibrate and stack total solar eclipse RAW, Bayer or linear RGB da
 
 # Calibrate and stack
 
-Read [setup and operating instructions](../../docs/USAGE.md) before running AEL. This plugin holds instructions only: run the AEL 1.5.0 engine installed and checked as that guide describes. Respond in the user's language. Work on user-selected inputs and write new output directories.
+Read [setup and operating instructions](../../docs/USAGE.md) before running AEL. This plugin holds instructions only: run the AEL 1.6.0 engine installed and checked as that guide describes. Respond in the user's language. Work on user-selected inputs and write new output directories.
 
 Read [stacking and extinction recipes](../../docs/DEVELOP.md) and the template at [stack_config_template.json](../../examples/stack_config_template.json). The CLI executes a declared recipe; registration and calibration must be measured beforehand.
 
@@ -19,3 +19,14 @@ Run `stack --config RECIPE --out NEW_DIR` with the installed engine (`PYTHON -m 
 
 For differential extinction under a low Sun, read the extinction section and [template](../../examples/extinction_config_template.json). Subtract the sky and use a measured extinction coefficient on the linear stack; sky/extinction degeneracy must be declared. Rebuild dependent layers. See [field lessons](../../docs/FIELD_LESSONS.md) for failed controls and limitations.
 
+
+
+Before stacking, run `python -m ael coverage --config stack.json` and ask which instant to show.
+Use the stack template with gradual handover, entry by share, common sensor edges and frame matching
+for a single-band exposure ladder. Preserve unobserved pixels. Read both [seam verdicts](../../docs/SEAMS.md).
+Stop before filtering on a failed corona check. Report unjudged areas and inspect warnings.
+Measure one radius on short exposures in reference coordinates. The native
+`moon_radius_px` is this radius times the square root of the absolute determinant of the 2 by 2
+linear part of `reference_to_input`. Keep each centre. A failing long-exposure line within
+10 pixels of the limb needs a radius, saturation and map check before filtering, even if the
+corona-only map excludes it. See [the edge guide](../../docs/INNER_CORONA.md).

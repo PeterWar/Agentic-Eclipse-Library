@@ -29,11 +29,17 @@ python -m ael demo-motion --out demo/   # what a detected motion looks like (syn
 ## Stack and develop
 
 ```sh
-python -m ael stack --config stack.json --out stack_run/
+python -m ael stack --config stack.json --out stack_run/      # prints a "seams:" verdict: read it before filtering
 python -m ael filters --config filters.json --out filter_run/
+python -m ael seams --input stack_run/linear.npy --against previous_run/linear.npy --geometry stack_run/geometry.json --valid stack_run/valid.npy --out seams_run/
 ```
 
-Start with [`docs/DEVELOP.md`](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.5.0/docs/DEVELOP.md) and the JSON templates in `examples/`.
+`ael stack` follows its own weights and says whether they change frames abruptly anywhere: a detail filter draws
+that as a fine line. After a change of recipe, `ael seams` says which such lines the change introduced along the
+lunar limb, on the linear stack, a filter layer or the saved picture; alone it only lists candidates, because real
+structure beside the limb reads like a seam (`docs/SEAMS.md` in the repository).
+
+Start with [`docs/DEVELOP.md`](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.6.0/docs/DEVELOP.md) and the JSON templates in `examples/`.
 Registration and calibration must be measured and declared first. The default filters
 are NRGF, WOW and isotropic ACHF; all sixteen variants are available on request.
 These are portable recipes, not an exact replay of the author's final Photoshop image.
@@ -116,7 +122,7 @@ that the same gate rejects with the same thresholds.
 Two questions, kept apart because they fail differently. **Structure:** are the rays and streamers where
 an independent instrument sees them? **Brightness:** how bright is the corona in mean solar brightness
 (MSB, B/B☉)? The agent's recipe, with the data to ask for and the traps, is the skill
-[`skills/coronagraph-comparison/`](https://github.com/PeterWar/Agentic-Eclipse-Library/tree/v1.5.0/skills/coronagraph-comparison/).
+[`skills/coronagraph-comparison/`](https://github.com/PeterWar/Agentic-Eclipse-Library/tree/v1.6.0/skills/coronagraph-comparison/).
 
 ```sh
 python -m ael coronagraph --config coronagraph.json --out cmp_run/   # see examples/coronagraph_config_template.json
@@ -343,16 +349,16 @@ Raúl Hussein contributed the `eclipse-astrophotography` skill and a three-camer
 from Oscar Maseda and Carlos Oltra, and corrected the NRGF description in the field lessons (1.3.3).
 Eduardo Piñas (@edu27) tested 1.3.3 on his own frames; his reports led to the new default WOW, the per-ring ACHF display,
 `ael.gates.fine_detail_fidelity` and the mirror scan (1.3.4).
-Other contributions are listed in the repository [README](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.5.0/README.md#contributors).
+Other contributions are listed in the repository [README](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.6.0/README.md#contributors).
 
 Version 1.3.0 adds `ael extinction` and `ael coronagraph`, corrects stepped radial statistics and
 clipped display highlights (prepared as 1.2.1), adds an explicit native-reference canvas option and
-documents the limits of internal dust calibration. See [field lessons](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.5.0/docs/FIELD_LESSONS.md) and
-[recipe details](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.5.0/docs/DEVELOP.md). Version 1.3.2 replaces the smoothed ring profile of the NRGF, which
+documents the limits of internal dust calibration. See [field lessons](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.6.0/docs/FIELD_LESSONS.md) and
+[recipe details](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.6.0/docs/DEVELOP.md). Version 1.3.2 replaces the smoothed ring profile of the NRGF, which
 biased steep profiles, lets any RHEF layer made with `make_filter` use the Upsilon curve with an exponent for
 each side, and
 documents how the library's filters differ from the paper's published layers
-([`docs/PAPER_AND_LIBRARY.md`](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.5.0/docs/PAPER_AND_LIBRARY.md)). Version 1.3.4 replaces the default
+([`docs/PAPER_AND_LIBRARY.md`](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.6.0/docs/PAPER_AND_LIBRARY.md)). Version 1.3.4 replaces the default
 WOW layer (WOW bilateral could invert faint fine detail), rebuilds WOW bilateral with guided range weights for data
 that reach the lunar limb, shows the ACHF layers with a level and a spread per ring,
 adds `ael.gates.fine_detail_fidelity` and `ael.coronagraph.scan_mirror`, and makes `ael motion` read `"mirrored"`.
@@ -364,10 +370,10 @@ change. Version 1.4.1 lets `ael.stack` hand over gradually from one exposure to 
 of sensor defects, and the filter bank's NRGF measures a ring cut by the frame's edge or the Moon on the cells it
 shares with the next ring (`partial_annuli='chain'`); it also adds five structure filter layers outside the defaults
 (`hessian_ridge`, `steerable_g2`, `mmt`, `noise_gate`, `coherence_diffusion`; see
-[`docs/STRUCTURE_FILTERS.md`](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.5.0/docs/STRUCTURE_FILTERS.md)).
+[`docs/STRUCTURE_FILTERS.md`](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.6.0/docs/STRUCTURE_FILTERS.md)).
 Version 1.4.2 adds three more layers outside the defaults: NAFE (`nafe`), the SWAP filter (`swap`) and the
 Larson–Sekanina gradient (`larson_sekanina_1`, `larson_sekanina_0.4`; see
-[`docs/NAFE_SWAP_LARSON_SEKANINA.md`](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.5.0/docs/NAFE_SWAP_LARSON_SEKANINA.md)).
+[`docs/NAFE_SWAP_LARSON_SEKANINA.md`](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.6.0/docs/NAFE_SWAP_LARSON_SEKANINA.md)).
 Existing images are not rewritten; compare the new numerical recipe before adopting it.
 
 Version 1.5.0 gives the filter layers an inner limit: one map, to the pixel, of the lunar limb, the chromosphere,
@@ -376,4 +382,15 @@ light, operators that lean less on the edges of the data (`edges="unbiased"`: lo
 chain over the annuli the Moon cuts), the FNRGF layer (`fnrgf`) and four gates (`ael.gates.inner_limit`, `false_hole`,
 `gramophone`, `zones_against_truth`). `python -m ael filters` uses the map, the clean input, the unbiased operators
 and the inner-limit gate by default, and prints a verdict
-([`docs/INNER_LIMIT.md`](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.5.0/docs/INNER_LIMIT.md)).
+([`docs/INNER_LIMIT.md`](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.6.0/docs/INNER_LIMIT.md)).
+## What is new in 1.6.0
+
+The [PixInsight and Photoshop packages](https://github.com/PeterWar/Agentic-Eclipse-Library/releases/tag/v1.6.0)
+use the same RAW engine. Each entering exposure gains its share gradually. Both connectors
+match light on common pixels and use one lunar radius across the sequence. Their receipts
+distinguish missing coverage from changes of frame weights. The filter layers use one
+measured map of the limb, chromosphere, prominences and beads.
+
+Read [how to investigate an uneven disc](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.6.0/docs/INNER_CORONA.md) and
+[how to judge the stack before filtering](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.6.0/docs/SEAMS.md). Existing stacking recipes need
+a base instant. Run `python -m ael coverage --config stack.json` before choosing it.

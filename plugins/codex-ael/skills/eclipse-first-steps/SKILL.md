@@ -17,3 +17,14 @@ Use an already-stated goal. Otherwise ask whether the user wants to process phot
 
 Choose the matching bundled skill for the stage: `eclipse-calibration-stacking`, `corona-filter-layers`, `eclipse-artefact-diagnosis`, `corona-views-motion`, or `coronagraph-comparison`. The package's synthetic tests do not replace validation of the user's observation.
 
+
+
+Before stacking, run `python -m ael coverage --config stack.json` and ask which instant to show.
+Use the stack template with gradual handover, entry by share, common sensor edges and frame matching
+for a single-band exposure ladder. Preserve unobserved pixels. Read both [seam verdicts](../../docs/SEAMS.md).
+Stop before filtering on a failed corona check. Report unjudged areas and inspect warnings.
+Measure one radius on short exposures in reference coordinates. The native
+`moon_radius_px` is this radius times the square root of the absolute determinant of the 2 by 2
+linear part of `reference_to_input`. Keep each centre. A failing long-exposure line within
+10 pixels of the limb needs a radius, saturation and map check before filtering, even if the
+corona-only map excludes it. See [the edge guide](../../docs/INNER_CORONA.md).

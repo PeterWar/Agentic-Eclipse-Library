@@ -382,6 +382,62 @@ The figures and the method are in [`INNER_LIMIT.md`](INNER_LIMIT.md). The lesson
   weeks earlier in the project's own notes: below 2–3 px from the real limb there is no corona to recover in those
   data.
 
+## Seams: a line that comes back after every cure
+
+The figures and the method are in [`SEAMS.md`](SEAMS.md). The lessons, for whoever meets the same thing:
+
+- **If a cure moves the line, the cure is the cause.** A fine line parallel to the limb came back in eight versions
+  of one image, at 2–3 px, then 11 px, then 13–17 px, then 10 px: each time where the rule of the day changed which
+  frames made the pixel. Stop tuning the rule and remove it.
+- **A stack is a mean of frames that disagree.** By a percent or two; it does not matter while every frame keeps
+  its share. Where the shares change within a pixel or two, the stack keeps a fold of 0.2 to 0.7 % that cannot be
+  seen in the linear data or in the display base, and that the strongest detail filter draws as a line.
+- **Count nothing, cut nothing.** "Where at least N frames are clean, use only those" is a threshold that follows
+  a curve. So is a ramp that starts abruptly, a mask without a feather, and a blend of two recipes across distance.
+  One continuous curve per source; what is invalid stays at zero.
+- **A continuous weight is not a continuous share.** With bursts of 1/3200 s at the contacts and exposures up to
+  1/8 s that do not burn beside the limb, a long frame that comes in where only short ones were weighs hundreds of
+  times more than all of them: along any ramp of its weight it takes the pixel over in a fraction of a pixel.
+  Widening the ramp from 4 to 24 px left the fold where it was. Most of it went by deciding the share of each
+  frame once all are known (`"entry": "share"`), and the rest by matching the frames to one another first.
+- **The Moon has one size.** A fit of the limb on a long exposure finds a smaller disc, because the inner corona
+  spills over it: 443 px on the frames of 10 s where the bursts give 453. Given that radius, the frame is taken
+  to show corona where it shows its own Moon, and its long exposure makes it win. One radius for every frame,
+  measured on the shortest exposures; each frame keeps its own centre.
+- **Where frames end one by one, end them together.** A mount that drifts 20 px leaves the edge of every sensor
+  somewhere else. Each frame can come in from its own edge by a ramp, but the corners where two sides meet in a
+  different order have no good answer. A stack that only has data where every frame has it loses a ring 20 px
+  wide and has no border to draw.
+- **A ratio of two ramps is not a ramp.** Near the border of the data every ramp is small, and the ratio of two of
+  them grows within the lag between the two frames, however long the ramps are.
+- **Test the check on real frames before trusting what it lets through.** On real frames the stack failed its own
+  check in six attempts out of six, and no advice in the guide cured it: the synthetic ladder the check had been
+  tried on burned its long exposures beside the limb, so the case that fails was not in it. A smaller model, given
+  the library and the RAW files and nothing else, found it in an hour by doing the whole work.
+- **Frames disagree more than one thinks, and across the field.** With the Sun 9° high: 6 % between the 5th and
+  the 95th percentile, of which one scale per frame removes one point. Match them to the stack of all, at large
+  scale, before stacking (`"match_frames": true`); and measure what is left, do not assume it.
+- **Follow the weights, not the picture.** Stack a label per frame with the weights of the stack: the result is
+  the picture the recipe makes of a perfectly smooth scene, and any line in it belongs to the recipe. It can be
+  read before any filter runs, and it does not depend on where the last line was.
+- **A place is not a cause.** A line lying on a threshold does not prove the threshold makes it. Change that one
+  parameter and see the line move or vanish; and then say how many of the marked lines the cure removed, not "the
+  lines".
+- **Look all around, at every distance.** Windows placed on the marks left gaps between them, and the next line
+  was in a gap.
+- **Judge the change, not the image.** Beside the limb a real image is full of real lines (the chromosphere, a
+  prominence, a star, the rim of the disc) that read like a seam or a hundred times more: measured alone, the cured
+  stack gave 130 candidates. Measured against the previous version, what both share cancels: the old stack failed
+  at three of the marked places and nowhere else, and the same image against itself gave nothing.
+- **A layer made on the older stack carries the old lines.** After the stack was cured, two lines were still
+  there: a finishing layer made weeks earlier showed the old stack through its mask. And the edge of a mask that is
+  cut back is a new curve where two sources change shares. Judging the new version against the previous one cannot
+  see this, because both have the layer: list the layers that were not computed again, and judge each one on
+  against off. One of the two places showed with the default arc of 6°; the other, where the fold is above the
+  threshold along 11 to 12 px, only with arcs of 2°.
+- **A check that measured nothing has not passed.** A control with an empty zone, or blind exactly at the contour
+  it was written for, returned PASS. Count the samples, and plant a known line to see the check find it.
+
 ## Capture checks from a short exposure ramp (Eduardo Piñas, issue #12)
 
 Reported on a ramp of six SER sequences of the 2026 eclipse (a one-shot-colour camera, no dithering, no calibration

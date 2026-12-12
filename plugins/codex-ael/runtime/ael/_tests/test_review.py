@@ -520,7 +520,8 @@ def test_stack_gradual_handover_lets_the_shorter_exposure_take_over_across_the_t
                                reference_to_input=[[1, 0, 0], [0, 1, 0]], moon_xy=far, moon_radius_px=5))
         share = {}
         for mode in (None, "exposure", "gradual"):
-            stack = dict(canvas="reference", taper_start=.5, moon_guard_px=0, limb_fade_px=4)
+            stack = dict(canvas="reference", taper_start=.5, moon_guard_px=0, limb_fade_px=4, base_instant="middle",
+                         empty_pixels="keep")
             if mode:
                 stack["handover"] = mode
             cfg = dict(geometry=dict(shape=[h, w], sun_xy=far, sun_radius_px=5, moon_xy=far, moon_radius_px=5),
