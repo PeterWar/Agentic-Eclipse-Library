@@ -1208,7 +1208,7 @@ def run_master(cfg: dict) -> dict:
         filter_cfg.setdefault("photoshop_layers", cfg.get("photoshop_layers", False))
         filter_cfg.update({"input": result["files"]["linear"], "geometry": result["files"]["geometry"],
                            "valid": result["files"]["valid"], "coverage": result["files"]["coverage"],
-                           "alpha": result["files"]["alpha"], "out": str(out / "filters")})
+                           "alpha": result["files"]["valid"], "out": str(out / "filters")})
         filter_result = run_filters(filter_cfg)
         images += filter_result["images"]
     receipt = {"product": "PixInsight AEL linear master workflow", "runtime": runtime(),

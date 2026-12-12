@@ -168,3 +168,10 @@ The linear master of earlier versions (`run_master` in `python/ael_workflow.py`,
 - ICC profiles are read from the source file and copied unchanged to the temporary TIFF. An unsaved image, or a profile assigned only in memory after reading the file, cannot be verified or preserved reliably by this prototype. The receipt records the ICC origin and byte counts.
 - `polar` expects display-range data in [0, 1]. `structure` expects a linear composite with valid geometry and enough outer field for its sky model.
 - The connector has not been signed or packaged for automatic updates.
+
+
+A short exposure can still contribute when its limb is measured and its time is known,
+even if the corona is too faint to register directly. This requires a consistent lunar track
+from independently registered frames. The receipt lists these placements under
+`stack_review.placed_by_limb_and_motion`. The gradual entry of each frame affects the
+stack weights once. The display then uses observed support up to the measured boundary.

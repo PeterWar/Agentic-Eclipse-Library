@@ -1376,8 +1376,10 @@ def decide(analysis: dict) -> dict:
                        corona_theta_deg=math.degrees(measured[k]) if use[k] else None,
                        theta_deg=math.degrees(theta), shift=shift.tolist(), canvas_moon=line[k].tolist(),
                        matrix=row_matrix(theta, shift))
-            if not use[k]:
-                row["excluded"] = "no independent corona registration: " + str(row["corona_gates"])
+            if not use[k] and not local:
+                # A short exposure can measure the lunar limb even when the corona
+                # is too faint to register independently. The motion fit is checked above.
+                row["placed"] = "measured lunar limb and checked lunar motion"
             if use[k]:
                 row["residual_px"] = float(fit["residual_norm"][k])
                 if fit["residual_norm"][k] > limit:
@@ -1757,6 +1759,9 @@ def run_auto(cfg: dict) -> dict:
         if not all(stack_receipt["gates"].get(k) for k in ("observed_support", "nothing_outside_data")):
             raise RuntimeError(f"AEL stack gate failed: {stack_receipt['gates']}")
         review = stack_review(stack_receipt)
+        review["placed_by_limb_and_motion"] = [row["file"] for row in rows
+                                                 if row.get("placed") == "measured lunar limb and checked lunar motion"]
+        review["display_alpha"] = "observed support outside the displayed Moon, no second exposure fade"
         review.update(shortest_used_s=min(row["exposure_s"] for row in rows),
                       shortest_selected_s=min((f["exposure_s"] for f in analysis["files"].values()
                                                if f["chosen_as"] == "light" and f["exposure_s"] > 0), default=None))
@@ -1798,7 +1803,9 @@ def run_auto(cfg: dict) -> dict:
         details = out / "details"
         layers_cfg = {"input": stacked["files"]["linear"], "geometry": str(filter_geometry_path),
                       "valid": stacked["files"]["valid"], "coverage": stacked["files"]["coverage"],
-                      "min_coverage": 0.5, "alpha": stacked["files"]["alpha"],
+                      # The 12 px ramp sets the share of each input in the stack.
+                      # Applying it again to the display hides observed inner detail.
+                      "min_coverage": 0.5, "alpha": stacked["files"]["valid"],
                       "filters": chosen, "visible": shown, "opacities": {n: opacity[n] for n in shown},
                       "display": {"scale": scale, "asinh": 20, "highlight_ceiling": 0.9},
                       "note": f"AEL {name} connector: AEL's default filter layers over the display base"}

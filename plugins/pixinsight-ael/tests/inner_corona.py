@@ -9,13 +9,29 @@ import numpy as np
 def main():
     root = Path(sys.argv[1]).resolve()
     sys.path[:0] = [str(root/"python"), str(root/"runtime" if (root/"runtime").is_dir() else root.parents[1])]
-    from ael_auto import unique_files
+    from datetime import datetime, timedelta
+    from ael_auto import unique_files, decide
     from ael_workflow import automatic_stack, shared_radius, stack_review
     with tempfile.TemporaryDirectory() as d:
         files = [Path(d).resolve()/name for name in ("b.CR3", "a.CR3")]
         for f in files:
             f.touch()
         assert unique_files(files+files) == unique_files(files[::-1]) == sorted(files)
+    # The shortest frame has a measured limb and too little light to register on
+    # the corona. It is usable only if the other frames establish a physical track.
+    for rate, expected in ((.1, 4), (2., 3)):
+        lights = [dict(name=str(i), time=datetime(2026, 8, 12) + timedelta(seconds=i),
+                       moon_full=dict(xy=[1500.+i*rate,1000.],r=450.,rms=.2),
+                       exposure_s=.001 if i==0 else .025,
+                       corona=dict(gates="passed" if i else "too faint"),
+                       corona_full=[0.,0.] if i else None) for i in range(4)]
+        run = decide(dict(lights=lights,reference=lights[1],centre_full=lights[1]["moon_full"]["xy"],
+                          shape=[2000,3000],excluded=[]))
+        assert len(run["used"]) == expected
+        if expected == 4:
+            assert run["used"][0]["placed"] == "measured lunar limb and checked lunar motion"
+        else:
+            assert all(row["file"] != "0" for row in run["used"])
     frames = [dict(exposure_s=e, path=str(i), moon_radius_px=r, reference_to_input=[[s,0,0],[0,s,0]])
               for i,(r,s,e) in enumerate(((450,1.,.001),(459,1.02,.001),(438,1.,2.),(None,1.,3.)))]
     fit = shared_radius(frames)
@@ -40,7 +56,7 @@ def main():
     params["frames"] = frames[:1]
     params["seams"] = dict(verdict="NOT JUDGED", lines_found=0)
     assert not stack_review(rec)["stop"] and "One photo" in stack_review(rec)["message"]
-    print("PASS", root.name, "order, shared radius, coverage and automatic seam decisions")
+    print("PASS", root.name, "order, motion fallback, shared radius, coverage and automatic seam decisions")
 
 
 if __name__ == "__main__":

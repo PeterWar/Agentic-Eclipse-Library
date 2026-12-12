@@ -87,3 +87,10 @@ Keep `AELPhotoshop.jsx`, `AELPhotoshopCore.jsx`, `AELPhotoshopDialog.jsx`, `pyth
 - Without darks, hot pixels stay in the stack, unless the photos of an exposure sit at least 3 px apart on the sensor (see **Dust and hot pixels**).
 - The Sun's centre and radius are estimates (see above); the receipt says how each was obtained.
 - The connector has not been signed or packaged for automatic updates.
+
+
+A short exposure can still contribute when its limb is measured and its time is known,
+even if the corona is too faint to register directly. This requires a consistent lunar track
+from independently registered frames. The receipt lists these placements under
+`stack_review.placed_by_limb_and_motion`. The gradual entry of each frame affects the
+stack weights once. The display then uses observed support up to the measured boundary.
