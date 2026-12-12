@@ -792,3 +792,18 @@ def test_stop_sees_real_saturation_even_with_full_geometric_coverage():
         receipt=json.loads((root/'out_stop/receipt.json').read_text())
         assert not receipt['gates']['no_empty_pixels_beside_base_moon']
         assert receipt['parameters']['base_instant']['planned_from_geometry']['empty_pixels']==0
+
+
+def test_cancel_is_delivered_during_matching_before_stack_output():
+    from ael.stack import stack_from_config
+    with tempfile.TemporaryDirectory() as tmp:
+        root=Path(tmp)
+        frames,geo=_sensor_pair(root)
+        config=root/'recipe.json'
+        config.write_text(json.dumps(dict(geometry=geo,frames=frames,stack=dict(
+            match_frames=True,entry="share",empty_pixels="keep",base_instant="middle"))))
+        def cancel(line):
+            if line.startswith("match 2/2:"):
+                raise InterruptedError("cancelled")
+        raises(InterruptedError,lambda: stack_from_config(config, root/'out',progress=cancel))
+        assert not (root/'out').exists()

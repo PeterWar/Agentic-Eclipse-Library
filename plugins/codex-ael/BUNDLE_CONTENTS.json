@@ -48,7 +48,7 @@
     "runtime/ael/_tests/test_lessons.py": "0b600f42487758b77f9b22bfe3e693f5aee023aa2c1605f19a7f1ab73e7d1a25",
     "runtime/ael/_tests/test_nafe_swap_larson.py": "6ec1b7cdf111dc0627e5ffd88fc9a2bab117addabdb7ddddeeee8fe0211f3b30",
     "runtime/ael/_tests/test_review.py": "05d60b6eac14d73dd9d76700f112f04607eb3fc1ee86441200ddce549d917cc7",
-    "runtime/ael/_tests/test_seams.py": "b79e7b388b5a69a790dc41cdec9bb44386ab3d0383578d97587bfb1a4f60785b",
+    "runtime/ael/_tests/test_seams.py": "89b527b5e5aa584a58adddafd3981003d5415699774b8aaf2eead9e21d8ca363",
     "runtime/ael/_tests/test_structure.py": "a402372f5a262b5ff43e987ea4c58aa0ead768a7f4b9f7f317a57dcac65e31d6",
     "runtime/ael/animation.py": "57153491eb8ce5b40db041a72ec89498158b508ff6c2d9b0f660bbfc47429ece",
     "runtime/ael/annotate.py": "5f19eed60e59688867022ab0cebdcda36707eda456dcd70710e6d4335519a77b",
@@ -68,7 +68,7 @@
     "runtime/ael/radial.py": "752b7a9af88e4ae6bb62752205631e51b22aff757b1537ccd7844712d7f06eb7",
     "runtime/ael/render.py": "98dac538ba80133b0e157f77ff0d1d4cb3b0ab61b3c4af877350ab794436e2a6",
     "runtime/ael/seams.py": "fe3f5e5fe1854b22f3b5174f7d90d6b058a52908adbaefcb2206032948bd3f82",
-    "runtime/ael/stack.py": "5ba0b58b73ec7ed4a7406232b126772cc42788fee4f766c2a729e651329b28a9",
+    "runtime/ael/stack.py": "41371e208c1fadafc083071aae07b72a6a39363b8f97ebef1167d6ba26f2e5d2",
     "runtime/ael/synthetic.py": "4de7bfc1b5dc06a8a8776d7731891ca1fdb05f0347e8286461b68069f9099d83",
     "runtime/ael/zones.py": "0859ec76907617314dbcc310f168a998c096083d20558a65d07dc65f095c68f9",
     "runtime/pyproject.toml": "20adef7bd5574120c897c7f68ad88d515f2a97c5e5ad3b51a3e9572dd14fe469",
@@ -86,5 +86,5 @@
   },
   "plugin_version": "1.1.8",
   "runtime_snapshot_matches_source": true,
-  "runtime_source_commit": "b655ef6424b9c136f9512880a30728d1faf7363e"
+  "runtime_source_commit": "c284722aa5d170da99c12c341b9babf5f87f3914"
 }

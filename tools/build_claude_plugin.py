@@ -29,7 +29,7 @@ EXCLUDE = {Path("skills/eclipse-astrophotography/agents/openai.yaml")}  # Codex 
 VERSION = "1.6.0"
 WHEEL = f"agentic_eclipse_library-{VERSION}-py3-none-any.whl"
 WHEEL_URL = f"https://github.com/PeterWar/Agentic-Eclipse-Library/releases/download/v{VERSION}/{WHEEL}"
-WHEEL_SHA256 = "32113926f3d32e31a6a3450ee9d3fcecdd6e229342aaf9169216a5b8fe75dfd3"
+WHEEL_SHA256 = "23b3be74814b012e7d4ae4e30be082b8da6815f320aa360b78ea860f1773cfbc"
 RELEASE_URL = f"https://github.com/PeterWar/Agentic-Eclipse-Library/releases/tag/v{VERSION}"
 
 MANIFEST = {
