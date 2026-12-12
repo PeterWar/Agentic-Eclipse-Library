@@ -102,6 +102,10 @@ def radial_log_residual(luminance, valid, geometry, *, partial_annuli='observed'
             bins,med,lr=bins[use],med[use],lr[use]
             if len(bins)<8: raise ValueError('radial spline needs at least eight populated annuli')
             chain=dict(first_whole_annulus_px=first,chained_annuli=chained,first_annulus_px=int(bins[0]))
+    # Fit about a measured log level. An exactly flat field then has an exactly
+    # zero residual, so whitening cannot amplify round-off from the spline.
+    centre=float(np.median(med))
+    med=med.astype(np.float64)-centre
     candidates=np.log(geometry.sun_radius_px*np.array([1.03,1.06,1.10,1.15,1.22,1.32,1.45,1.65,1.95,2.4,3,3.8,4.8,6]))
     knots=[v for v in candidates if lr[3]<v<lr[-4]]
     # Avoid overparameterised/singular splines on small images, preserving a
@@ -115,7 +119,7 @@ def radial_log_residual(luminance, valid, geometry, *, partial_annuli='observed'
             knots=knots[::2] if len(knots)>1 else []
     ln=np.zeros(a.shape,np.float32); ln[m]=np.log(a[m])
     profile=fit(np.log(np.clip(r,np.exp(lr[0]),np.exp(lr[-1]))))
-    out=np.where(m,ln-profile,np.nan).astype(np.float32)
+    out=np.where(m,(ln.astype(np.float64)-centre)-profile,np.nan).astype(np.float32)
     return out,dict(method='cubic spline in ln r fitted to annular log-luminance medians',
                     knots_rsun=(np.exp(knots)/geometry.sun_radius_px).tolist(),
                     annuli=len(bins),fit_rms=float(np.sqrt(np.mean((med-fit(lr))**2))),
@@ -678,7 +682,7 @@ def make_filter(name,luminance,valid,geometry,*,nrgf_sky_sigma=None,upsilon_curv
                                 display='E itself, in [0, 1]; the paper blends (1 - w)·gamma + w·E with w ≈ 0.2; in '
                                         'Overlay the layer opacity plays a role like w')
     elif name=='wow':
-        residual,info=radial_log_residual(a/np.median(a[m]),m,geometry)  # log of a constant is exactly zero
+        residual,info=radial_log_residual(a,m,geometry)
         q,winfo=wow_measured(residual,m,geometry)
         if _raw: return q,'overlay',dict(kind='signed detail',**info,**winfo)
         rs=geometry.rsun_map()
