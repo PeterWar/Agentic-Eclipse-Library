@@ -757,3 +757,38 @@ def test_constant_light_does_not_turn_into_texture_in_log_filters():
         good = np.isfinite(layer)
         assert good.any() and not good[~m].any()
         assert np.ptp(layer[good]) < 1.e-6, name
+
+
+def test_guard_is_in_reference_pixels_and_fill_has_support():
+    with tempfile.TemporaryDirectory() as tmp:
+        root=Path(tmp)
+        frames,geo=_sensor_pair(root,offset=0)
+        for f in frames:
+            f.update(moon_xy=[64,64],moon_radius_px=15,
+                     reference_to_input=[[.5,0,0],[0,.5,0]])
+        run,_,_=_stack(root,'scale',frames,geo,moon_guard_px=4,limb_fade_px=12)
+        valid=np.load(run['files']['valid'])
+        assert not valid[128,162] and valid[128,163]
+        run,rec,_=_stack(root,'fill',frames,geo,moon_guard_px=4,limb_fade_px=12,empty_pixels='fill',
+                         entry='share',handover='gradual')
+        filled=np.load(run['files']['limb_fill'])
+        assert filled.any()
+        for key in ('support','effective_frames','weight'):
+            assert (np.load(run['files'][key])[filled]>0).all(),key
+        assert np.all(np.load(run['files']['alpha'])[128,159:180]==1)
+        assert not rec['parameters']['seams']['clean_pass']
+
+
+def test_stop_sees_real_saturation_even_with_full_geometric_coverage():
+    with tempfile.TemporaryDirectory() as tmp:
+        root=Path(tmp)
+        frames,geo=_sensor_pair(root,offset=0)
+        for f in frames:
+            p=root/f['path']
+            image=np.load(p)
+            image[125:132,159:162]=60000
+            np.save(p,image)
+        raises(ValueError,lambda: _stack(root,'stop',frames,geo,moon_guard_px=0,empty_pixels='stop'))
+        receipt=json.loads((root/'out_stop/receipt.json').read_text())
+        assert not receipt['gates']['no_empty_pixels_beside_base_moon']
+        assert receipt['parameters']['base_instant']['planned_from_geometry']['empty_pixels']==0

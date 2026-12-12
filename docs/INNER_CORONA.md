@@ -29,11 +29,15 @@ have no effect if none of the added frames measures that light.
 ## What the connectors change
 
 The RAW paths sort the input list, reject ambiguous duplicate light names, use one radius measured
-on the shortest retained exposure with a limb fit and keep each frame's own centre. They select
+from the shortest retained exposure with an unsaturated limb fit and keep each frame's own
+centre. If every measured limb has saturation, they use the shortest available fit and warn. They select
 the middle of the lunar track and leave missing measurements empty. They taper the handover
 between exposures, limit the share of an entering frame over 12 pixels, keep the common sensor
 field and match the frames over the same observed pixels. The full canvas can therefore have
-an empty border. A match can affect photometry. Keep an unmatched control for sky measurements.
+an empty border. The common field must cover at least 90% of the combined footprint.
+If drift removes more, register a consistent group of frames. A match can affect photometry.
+Keep an unmatched control for sky, extinction and outer-corona measurements. The grain can
+increase near the limb when fewer exposures contribute.
 
 The 2 pixel guard on each input frame is an assumption. With a blurred limb, measure the loss
 and set the guard in a [custom recipe](DEVELOP.md). The connectors use zero additional margin

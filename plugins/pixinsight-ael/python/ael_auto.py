@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections import Counter
 from datetime import datetime, timedelta
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -1615,7 +1616,6 @@ def display_scale(linear: np.ndarray, valid: np.ndarray, coverage: np.ndarray, g
 
 
 def _sha256(path: Path) -> str:
-    import hashlib
 
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -1669,7 +1669,8 @@ def run_auto(cfg: dict) -> dict:
         decision = decide(analysis)
         analysis["photometry"] = measure_photometry(analysis, decision, progress)
         cloudy = analysis["photometry"].get("residual") is not None and analysis["photometry"]["residual"] > 0.03
-        fields = level_fields(analysis, decision, work / "fields", cloudy, progress)
+        # Use one spatial correction, on identical observed samples in the stack.
+        fields = dict(applied=False, files={}, note="The stack handles spatial matching on common samples.")
         dither = dithered(decision["used"])
         dust = (sensor_defects(analysis, decision, fields, work / "defects", progress) if dither["dithered"]
                 else dict(applied=False, note="the frames do not sit apart on the sensor: dust cannot be told from the sky"))
@@ -1703,7 +1704,8 @@ def run_auto(cfg: dict) -> dict:
         canvas_moons = np.array([row["canvas_moon"] for row in rows])
         for frame, row in zip(frames, rows):
             frame["moon_radius_px"] = row.get("measured_moon_r", row["moon_r"])
-        radius_info = shared_radius(frames)
+        unsaturated = {f["name"] for f in analysis["lights"] if f.get("limb_saturated") == 0}
+        radius_info = shared_radius(frames, unsaturated)
         moon_r = radius_info["radius_px"]
         decision["sun"]["radius_px"] *= moon_r / decision["moon_radius_px"]
         decision["sun"]["radius_how"] = "Scaled from the shared lunar radius of the shortest retained limb fits"
@@ -1756,6 +1758,9 @@ def run_auto(cfg: dict) -> dict:
                                                if f["chosen_as"] == "light" and f["exposure_s"] > 0), default=None))
         if review["shortest_selected_s"] and review["shortest_selected_s"] < review["shortest_used_s"]:
             review["message"] += " The shortest selected exposure was excluded."
+        if not radius_info["unsaturated"]:
+            review["message"] += " No unsaturated limb fit. Inspect the radius and include shorter exposures if possible."
+        review["message"] += " The 2 px limb guard is assumed. Verify the blur on the shortest exposures."
         if review["stop"]:
             details = out / "details"
             details.mkdir()
@@ -1833,10 +1838,6 @@ def run_auto(cfg: dict) -> dict:
             gates = filters_receipt["gates"]
             preview_source = filters_receipt_path.parent / "preview.png"
             pixelmath = layered["pixelmath"]
-            shutil.move(str(filters_dir / "tiff"), str(out / "layers"))
-            shutil.move(str(filters_dir / "PIXELMATH.md"), str(out / "PIXELMATH.md"))
-            images = [{"name": "linear", "kind": "linear", "path": str(linear_tif), "view": "AEL_LINEAR_MASTER"}]
-            images += [dict(image, path=str(out / "layers" / Path(image["path"]).name)) for image in layered["images"]]
         core_path = filters_receipt_path.parent / "inner_limit_core.npy"
         core = np.load(core_path)
         core_hash = hashlib.sha256(np.ascontiguousarray(core, bool)).hexdigest()
@@ -1852,6 +1853,10 @@ def run_auto(cfg: dict) -> dict:
         progress("Saving", 0, 1)
         master_scale = None
         if program == "pixinsight":
+            shutil.move(str(filters_dir / "tiff"), str(out / "layers"))
+            shutil.move(str(filters_dir / "PIXELMATH.md"), str(out / "PIXELMATH.md"))
+            images = [{"name": "linear", "kind": "linear", "path": str(linear_tif), "view": "AEL_LINEAR_MASTER"}]
+            images += [dict(image, path=str(out / "layers" / Path(image["path"]).name)) for image in layered["images"]]
             master_scale = pixinsight_master(np.load(stacked["files"]["linear"]), linear_tif)
         else:
             shutil.move(stacked["files"]["tiff"], linear_tif)

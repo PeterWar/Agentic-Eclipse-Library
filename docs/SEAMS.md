@@ -413,10 +413,10 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
   data: as wide as the frames drifted. With `"own"` it has data, and where the frames that reach farthest on two
   sides are not the same (two corners, when the drift is oblique) the border of the data is a staircase of frame
   corners and a short line stays.
-- **None of the three settings is a default,** `"entry": "share"` and `"match_frames"` do not work with two bands
+- **The command-line workflow requires an explicit recipe.** The RAW connectors select all three settings. `"entry": "share"` and `"match_frames"` do not work with two bands
   (`band_sigma_px`, the recipe for clouds), and the share stops above 6 GiB of kept pixels.
 - **Not every frame can be matched.** The bursts of the contacts hold too little light where they overlap the
-  others (31 of the 67 frames of 2026): they are left as they are, and they are the frames that make the first
+  others. In 2026, 31 of 67 frames received one scale each. Frames too faint for even that stay unchanged. These short exposures make the first
   pixels beside the limb. The match divides: far from the Sun, where frames differ by their sky, it matches
   levels and corrects nothing: the faint corona over that sky is scaled with it, so a matched stack is not for
   measuring the sky, the extinction or the brightness of the outer corona. And it brings the frames to their
@@ -432,3 +432,14 @@ All on the 2026 image; the fold is the second difference of the logarithm of the
 - The change of grain has no threshold set by eye: it only warns.
 - With two bands (`band_sigma_px`) the light is in the coarse band, so its weights are the ones followed.
   Pixels taken with `"empty_pixels": "fill"` are a patch made apart: the verdict says so and is never a clean PASS.
+
+
+## Reading a receipt
+
+Use the full verdict for each region. A warning can have `passed: true` because the weights
+have no failing line in that test. Only `clean_pass: true` means PASS. A missing corona
+verdict comes with `corona_not_judged`. The `inner_30px` counts show how much observed area
+close to the Moon the zone map removed from this test before any optional fill. Inspect this
+map before accepting a result. The frames listed under `frame_mismatch.not_measured_in_ring`
+lack a reliable measurement there, even when they received one scale beside the limb.
+A low residual for the brighter frames cannot establish agreement in those faint frames.

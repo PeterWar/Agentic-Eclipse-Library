@@ -956,7 +956,7 @@ def automatic_reference(meta: list[dict]) -> int:
     return candidates[len(candidates) // 2]
 
 
-def shared_radius(frames):
+def shared_radius(frames, unsaturated=None):
     """Use the shortest retained exposure with a measured limb, in reference pixels."""
     candidates = []
     for frame in frames:
@@ -966,6 +966,8 @@ def shared_radius(frames):
             candidates.append((float(frame["exposure_s"]), float(radius/scale), Path(frame["path"]).name))
     if not candidates:
         raise ValueError("No retained photo has a measured lunar radius. Include a short exposure with a clear limb.")
+    clean = [row for row in candidates if unsaturated is not None and row[2] in unsaturated]
+    candidates = clean or candidates
     short = min(row[0] for row in candidates)
     usable = [row for row in candidates if row[0] == short]
     radius = float(np.median([row[1] for row in usable]))
@@ -973,7 +975,7 @@ def shared_radius(frames):
         scale = np.sqrt(abs(np.linalg.det(np.asarray(frame["reference_to_input"])[:, :2])))
         frame["moon_radius_px"] = float(radius*scale)
     return dict(radius_px=radius, exposure_s=short, measured_on=[row[2] for row in usable],
-                measured_radii_px=[row[1] for row in usable])
+                measured_radii_px=[row[1] for row in usable], unsaturated=bool(clean))
 
 
 def automatic_stack(count, colour=None):

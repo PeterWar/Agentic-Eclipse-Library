@@ -1081,7 +1081,8 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
            slice(min(max(bx0-origin[0], 0), w), min(max(bx1-origin[0], 0), w)))
     fill = None
     if policy == 'fill':
-        fill = [np.zeros(numerator[box].shape, np.float64), np.zeros(denominator[box].shape, np.float64)]
+        # Light, weight, observed support and sum of squared weights.
+        fill = [np.zeros(numerator[box].shape, np.float64)] + [np.zeros(denominator[box].shape, np.float64) for _ in range(3)]
     # What makes each pixel (docs/SEAMS.md). With two bands the light is in the coarse one, so its weights are followed.
     trace = None
     if seams_on and len(frames) > 1 and not _probe:
@@ -1096,10 +1097,10 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
         mask = np.zeros((h, w), bool)
         if edges == 'common':
             common, anywhere = np.ones((h, w), bool), np.zeros((h, w), bool)
-        for f, matrix, shp in zip(frames, matrices, shapes):
+        for i, (f, matrix, shp) in enumerate(zip(frames, matrices, shapes)):
             xx = matrix[0,0]*x+matrix[0,1]*y+matrix[0,2]
             yy = matrix[1,0]*x+matrix[1,1]*y+matrix[1,2]
-            limb = np.hypot(xx-f['moon_xy'][0], yy-f['moon_xy'][1])-float(f['moon_radius_px'])
+            limb = np.hypot(x-float(centres[i][0]), y-float(centres[i][1]))-float(radii[i])
             if edges == 'common':
                 inside = _sensor_support(xx, yy, shp, patterns[0] is not None)
                 common &= inside; anywhere |= inside
@@ -1165,12 +1166,18 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
                                                        taper_start=taper_start)
         if _fields is not None:
             rgb = rgb/cv2.resize(_fields['fields'][index], (w, h), interpolation=cv2.INTER_LINEAR)[..., None]
-        d = np.hypot(xx-f['moon_xy'][0], yy-f['moon_xy'][1])-float(f['moon_radius_px'])
+        d = np.hypot(x-float(centres[index][0]), y-float(centres[index][1]))-float(radii[index])
         if fill is not None:
             # This frame's corona up to its own limb, kept apart: it only goes where the stack is left with nothing.
             fw = np.where((support[box] >= .5) & (d[box] > fill_from),
                           support[box]*taper[box]*smoothstep(d[box], fill_from, guard+fade), 0)*float(f['exposure_s'])
-            fill[0] += fw[...,None]*np.nan_to_num(rgb[box]); fill[1] += fw
+            exp = float(f['exposure_s'])
+            if handover == 'gradual' and shorter[exp]:
+                fw = fw / (taper[box] + (1 - taper[box]) * exp / shorter[exp])
+            fill[0] += fw[...,None]*np.nan_to_num(rgb[box])
+            fill[1] += fw
+            fill[2] += np.where(fw > 0, support[box], 0)
+            fill[3] += fw.astype(np.float64)**2
         support = np.where(d > guard, support, 0)
         distance = np.maximum(distance, np.where(footprint >= .5, d, -np.inf))
         # The support threshold NEVER contains the limb ramp or exposure taper.
@@ -1286,6 +1293,10 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
         found = frame_mismatch(coarse['frames'], cells, [float(f['exposure_s']) for f in frames],
                                (rr >= MISMATCH_RING[0]) & (rr <= MISMATCH_RING[1]), names=[Path(f['path']).name for f in frames])
         mismatch_report.update(found, where=f'{MISMATCH_RING[0]:g} to {MISMATCH_RING[1]:g} solar radii, cells of {MISMATCH_CELL_PX} px')
+        mismatch_report['not_measured_in_ring'] = [row['frame'] for row in found['per_frame'] if row['scale'] is None]
+        if mismatch_report['not_measured_in_ring']:
+            mismatch_report['limitation'] = ('The ring cannot measure the residual for every frame. '
+                                             'Inspect the shortest exposures separately beside the limb.')
         if found['measured'] is not None and not mismatch_declared:
             mismatch = max(mismatch, found['measured'])       # never less than what is assumed without a measurement
         left = [] if _fields is None else [r['frame'] for r in _fields['frames'] if r['matched'].startswith('no')]
@@ -1351,6 +1362,13 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
         if 'corona' in seam_report:
             import hashlib
             seam_report['corona']['map'] = core_map
+            offset = np.hypot(x-moon['xy'][0], y-moon['xy'][1]) - moon['radius_px']
+            inner = valid & (offset > 0) & (offset <= 30)
+            count = int(inner.sum())
+            excluded = int((inner & core).sum())
+            seam_report['corona']['inner_30px'] = dict(observed=count, protected=excluded,
+                                                       protected_fraction=excluded/count if count else None)
+            del offset, inner
             seam_report['corona']['core_sha256'] = hashlib.sha256(np.ascontiguousarray(core, bool)).hexdigest()
         else:
             seam_report['corona_not_judged'] = core_why or 'no map of what is not corona'
@@ -1372,7 +1390,15 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
         filled = empty_box & (fill[1] > 0)
         result[box][filled] = (fill[0][filled]/fill[1][filled][:,None]).astype(np.float32)
         valid[box] |= filled
-        alpha[box] = np.where((dbase > 0) & valid[box], 1, alpha[box])
+        denominator[box][filled] = fill[1][filled]
+        support_sum[box][filled] = fill[2][filled]
+        if seam_maps.get('effective_frames') is not None:
+            seam_maps['effective_frames'][box][filled] = fill[1][filled]**2 / fill[3][filled]
+        if filled.any():
+            # The explicit fill policy asks for observed light up to the displayed limb.
+            # Do not let the rectangular search box clip the alpha transition.
+            outside = np.hypot(x-moon['xy'][0], y-moon['xy'][1]) > moon['radius_px']
+            alpha[outside & valid] = 1
     empty = np.zeros((h,w), bool); empty[box] = empty_box & ~filled
     limb_fill = np.zeros((h,w), bool); limb_fill[box] = filled
     outgeo = dataclasses.replace(outgeo, moon_xy=(moon['xy'][0]-origin[0], moon['xy'][1]-origin[1]),
@@ -1421,6 +1447,10 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
         gates['no_seam_in_the_corona'] = bool(seam_report['corona']['passed'])
     if seam_report['passed'] is not None:
         gates['no_seam_from_the_weights'] = bool(seam_report['passed'])
+    for verdict in [seam_report] + ([seam_report['corona']] if 'corona' in seam_report else []):
+        verdict['clean_pass'] = verdict['verdict'] == 'PASS'
+    if 'corona' not in seam_report:
+        seam_report.setdefault('corona_not_judged', seam_report.get('note', 'no zone map'))
     seam_report['what_to_do'] = seam_advice(seam_report, guard, fade, handover=handover, entry=entry)
     if mismatch_report.get('measured') is not None:
         said = (f"frames: where they overlap they disagree by {100 * mismatch_report['measured']:.1f} % of the light (5th to 95th "
@@ -1461,9 +1491,13 @@ def stack_from_config(config_path, out_dir, *, progress=print, _probe=False, _fi
         'errors inside a frame, nor anything done after the stack (docs/SEAMS.md).')
     if not valid.any():
         raise ValueError(f'no observed output pixels; diagnostics retained at {receipt}')
+    if policy == 'stop' and empty.any():
+        raise ValueError(f'{int(empty.sum())} pixels beside the base Moon have no usable observation after stacking. '
+                         f'Inspect saturation, support and the choice of base instant. Diagnostics retained at {receipt}')
     return dict(files={k:str(v) for k,v in files.items()},receipt=str(receipt),shape=shape,limb_margin=margin,
                 seams={k: seam_report.get(k) for k in ('verdict', 'passed', 'largest_fold', 'mismatch', 'lines_found',
-                                                        'what_to_do', 'note', 'limb_fill') if k in seam_report}
+                                                        'what_to_do', 'note', 'limb_fill', 'corona', 'clean_pass',
+                                                        'corona_not_judged') if k in seam_report}
                       | dict(worst=seam_report['worst'][:5]),
                 base_instant={k: base_report[k] for k in ('how', 'position', 'canvas_xy', 'radius_px', 'empty_pixels_policy',
                                                           'empty_pixels_found', 'filled_from_frames_beside_their_limb',
