@@ -204,6 +204,6 @@ No s'han modificat els originals.
 
 - [Prompt a Claude](CLAUDE_PROMPT.md).
 - [Síntesi i correccions](08_CONTRAST_CLAUDE.md).
-- [Conversa Fable 5](https://claude.ai/chat/cf1fdb0a-acce-4875-9519-5cbb464a469c).
+- Conversa Fable 5 (privada, enllaç omès).
 
 Claude no és una font de fets. S'ha usat com a revisor adversarial.

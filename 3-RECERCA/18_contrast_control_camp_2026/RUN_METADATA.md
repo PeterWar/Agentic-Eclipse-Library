@@ -11,8 +11,7 @@ logs, directoris de Dropbox ni altres fitxers del projecte.
 
 - El CLI `claude` era instal·lat, però va retornar `Not logged in`.
 - Es va utilitzar com a fallback la sessió local ja autenticada de Claude.ai.
-- Xat canònic del projecte:
-  <https://claude.ai/chat/cf1fdb0a-acce-4875-9519-5cbb464a469c>
+- Xat canònic del projecte (privat, enllaç omès).
 - Model visible a la interfície: `Fable 5 Extra`.
 - Resposta conservada:
   [responses/claude_fable_5_extra.md](responses/claude_fable_5_extra.md).

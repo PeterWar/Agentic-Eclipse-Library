@@ -6,7 +6,7 @@
 - Data: 25 de juliol de 2026.
 - Conversa nova i separada de projectes anteriors.
 - [Prompt complet enviat](CLAUDE_PROMPT.md).
-- [Conversa de Claude](https://claude.ai/chat/cf1fdb0a-acce-4875-9519-5cbb464a469c).
+- Conversa de Claude (privada, enllaç omès).
 
 La resposta de Claude és una **revisió IA**, no una font primària. Les propostes s'han contrastat amb:
 
