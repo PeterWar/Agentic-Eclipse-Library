@@ -5,7 +5,7 @@
     "assets/icon.png": "59adb6a1f420229a5afa3f3ed55197fd8ce97eaf3eec5fab8e065d723259157a",
     "assets/synthetic-workflow.png": "d5a7c5b3eea6d900a12175e5797f0457d198557d1e320f0ddfba6e386771e979",
     "docs/ASTRO_THREE_CAMERA_CASE_STUDY.md": "db1b5123a9bcab9748338b6c2e4fb180b4c3f66132f02d371c86eab8f4c13149",
-    "docs/DEVELOP.md": "d2638452b86bfd89ba7465d7169449de485d3f22cc7095e488c5e99628ee687b",
+    "docs/DEVELOP.md": "1f1ac9ed0363e72d712ae856aa3ede562b62299f9ea39dced61100079e5fce41",
     "docs/EXISTING_EDIT_CASE_STUDY.md": "dd026997a077838a6934bf9dee89999860b6a52b15e17c6cc2f565c097ac115c",
     "docs/FIELD_LESSONS.md": "5b056078f0c73941cff0bb653602017275c1a720226124f0da9a669d1899596d",
     "docs/INNER_CORONA.md": "efbd2564fa8b5f5a71c5ff2ab7b694060a3d95b4b02a6a7d2b59d29cf890bef7",
@@ -81,7 +81,7 @@
     "skills/eclipse-astrophotography/agents/openai.yaml": "984aa93e1da9348b1ac206de763ecaa94d393dc68eded842d188305e28faf6df",
     "skills/eclipse-astrophotography/references/acquisition-and-authority.md": "b96c3e8a21def4cd9172aaf3f81c847551fd44b6040223c72dc3e7b717856d1f",
     "skills/eclipse-astrophotography/references/examples-and-receipts.md": "ce147978e63c7026169a94d1568e1c545d72e7a0daf3dcce0a797595b1b44ae0",
-    "skills/eclipse-calibration-stacking/SKILL.md": "f86c224c9546c7f1a49e95ac719c7c07f2007da3c74067670f54402aa39fedc4",
+    "skills/eclipse-calibration-stacking/SKILL.md": "c835357b32a3bb1126ff11587281468876df335536338a552ad14c5d1a2a93d5",
     "skills/eclipse-first-steps/SKILL.md": "97c464b5b05c190f7887fb0cbb6002ccb3c3ac420d2561ef3ee574be0f7b75c7"
   },
   "plugin_version": "1.1.9",

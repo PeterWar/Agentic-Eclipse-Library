@@ -28,7 +28,7 @@ Each frame supplies:
 | Key | Meaning |
 | --- | --- |
 | `path`, `kind` | RAW (`raw`, default), Bayer NPY/FITS/TIFF (`bayer`), or linear native RGB array (`rgb`) |
-| `pattern` | For `bayer` only: a 2x2 array of R/G/B letters with two G sites. A file that another program already demosaiced may still hold the untouched raw sample of each colour at its own Bayer site (Siril's debayered FITS do): extract the mosaic and use `bayer`, not `rgb`, or the demosaicing pattern adds up coherently in an undithered stack and the detail filters show a 2 px crosshatch. A vertical flip changes the pattern (issue #12) |
+| `pattern` | For `bayer` only: a 2x2 array of R/G/B letters with two G sites. A file that another program already demosaiced may still hold the untouched raw sample of each colour at its own Bayer site (as in the Siril FITS in issue #12). Verify this against the source before extracting the mosaic and using `bayer`. Otherwise the demosaicing pattern can build up as a 2 px crosshatch in an undithered RGB stack. Supply the pattern of the stored array. A vertical flip swaps the two pattern rows only for an even image height. A horizontal flip swaps the columns only for an even width. AEL reads FITS rows as stored and does not apply `ROWORDER` |
 | `iso`, `exposure_s` | Declared ISO and positive exposure duration; exposure is divided exactly once |
 | `black`, `white` | Measured native DN, scalars or native-shaped arrays; never guessed from libraw |
 | `linearity_fraction` | Linear ceiling as fraction above black, default .95; **measure it for your camera** |
