@@ -1,5 +1,44 @@
 # Changelog
 
+## 1.7.0 — 25 December 2026
+
+**The colour of ordinary eclipse photographs follows the iron that satellites see at about 2 and about 1 million degrees**
+([`docs/COLOUR.md`](docs/COLOUR.md)). Checked with 33 cameras at the eclipses of 2017, 2024 and 2026 against SDO/AIA and
+GOES/SUVI (in 2026 only the hot iron was seen); 31 of the cameras belong to volunteers of the Eclipse Megamovie projects.
+Figures, failures and limits: [`docs/VALIDATION_1.7.0.md`](docs/VALIDATION_1.7.0.md).
+
+- New module `ael.colour` and command `ael colour`: linear RGB stacks of one or more cameras, or measurements shared by
+  others, become maps of hot and cool iron with a verdict (`PASS`, `CANDIDATE`, `NOT SEEN`, `NOT JUDGED`). White light
+  decides which cameras enter, and finds a wrong north or a mirror image. The controls are every rotation and mirror of the
+  satellite image, the same channel at another eclipse, half of the cameras against the other half, each half alone against
+  the satellite, the red without the green for the cool iron, and false colours made of the brightness alone. Template: `examples/colour_config_template.json`.
+- `ael.colour.channel_shift`: how far the red and the blue image of a stack lie from the green one, in pixels.
+  `ael.colour.inject`: a known signal in a copy of the stack, to know whether a processing chain keeps it.
+  `ael.colour.solar_p_angle_deg`: the solar north for a time, without any other package.
+- `ael.colour.save_measurement` and `load_measurement`, and `"share": true` in the recipe: a file of about 4.5 MB per
+  camera, with the unrolled corona and only what the user writes in it, to add cameras of several people. A form for GitHub
+  issues to share it.
+- Skill `corona-colour` (English), also in the Codex and Claude plugins.
+- Rule 14 of `AGENTS.md`: two results that agree can share the same mistake.
+- Fifteen tests with known truth (`ael/_tests/test_colour.py`).
+- `docs/images/` holds the figures of the guide and one photograph of the author. The MIT licence does not cover the photograph
+  or the two figures made from photographs of 2024 (CC BY-SA 4.0): [`docs/images/README.md`](docs/images/README.md).
+- The release has the measurements of the 21 cameras of 2017 (CC0 1.0), to repeat those rows and to add a camera to them.
+- Three research notes lose links to private conversations, and `docs/DEVELOP.md` says how a flip changes the Bayer pattern
+  of a stored FITS (after issue #12).
+- Stacks, filters, gates and connectors do not change. The connectors' packages carry the new engine.
+
+## 1.6.1 — 12 December 2026
+
+- Stacks with `"entry": "share"` and `"edges": "common"`, the settings of both RAW connectors: each colour plane uses the
+  fraction of the interpolation support that is valid, so that a partially sampled sensor edge no longer changes the share
+  of a long exposure abruptly. Pixels with full coverage keep the same values. Noise can still vary at the edge
+  ([`docs/SEAMS.md`](docs/SEAMS.md#shared-sensor-edges-in-161)).
+- A failed corona check says where its peak is, in pixels, and how far from the nearest edge of the image; a stop of the
+  filters gives separate counts of warnings and failures.
+- Photoshop connector on Windows: the native mask of the RAW picker and a supervised Python worker. Native Windows
+  testing is pending.
+
 ## 1.6.0 — 12 December 2026
 
 Both RAW connectors use the new stack settings and enforce the measured inner limit. See

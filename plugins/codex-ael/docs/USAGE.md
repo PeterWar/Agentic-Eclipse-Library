@@ -45,6 +45,7 @@ output path for every writing command. It never installs packages or downloads o
 | Polar view | `polar --input IMAGE --geometry GEOMETRY --out NEW_DIR` | `README_AEL.md` |
 | Motion analysis | `motion --config RECIPE --out NEW_DIR` | `README_AEL.md`, `examples/motion_config_template.json` |
 | Coronal structure comparison | `coronagraph --config RECIPE --out NEW_DIR` | `README_AEL.md`, `examples/coronagraph_config_template.json` |
+| Hot and cool iron from the colour | `colour --config RECIPE --out NEW_DIR` | the skill `corona-colour`, `examples/colour_config_template.json` |
 | Synthetic demonstration | `demo-motion --out NEW_DIR` | This creates synthetic test data, not an observed eclipse |
 
 Recipe paths resolve relative to the recipe file. Templates require measured values and real file paths;

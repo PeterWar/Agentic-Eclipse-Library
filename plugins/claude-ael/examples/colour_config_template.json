@@ -1,0 +1,53 @@
+{
+ "_comment": "Hot and cool iron from the colour of ordinary eclipse photographs: python -m ael colour --config this.json --out new_dir/ (docs/COLOUR.md). Paths are relative to this file. Each camera is a LINEAR RGB stack of that camera alone (linear.npy of 'ael stack', or a linear TIFF): no curve, no saturation, no noise reduction, no JPEG. Its 'frame' is the ael geometry of the stack, with celestial north in north_deg, and 'utc', the middle of totality, from which the solar north is computed (or 'p_angle_deg'; or the explicit frames of coronagraph_config_template.json). 'measurement' takes the file that somebody else shared. In 'satellites', 'line' is 'hot' or 'cold', 'zone' the ring in solar radii, 'images' the files of the minutes of your eclipse and 'other' the same channel on another date, which is the control; [] if you only want to share your camera. The file names are examples: put those that you downloaded. 'picture' is optional: a finished picture to paint the map on, with its own frame; it is never modified. 'share': true writes one small file per camera with the unrolled corona and only what 'about' says. False colours are made 'false_draws' times from the brightness alone.",
+ "cameras": [
+  {
+   "name": "my camera",
+   "image": "stack_run/linear.npy",
+   "valid": "stack_run/valid.npy",
+   "frame": {"geometry": "stack_run/geometry.json", "utc": "2026-08-12T18:29:30Z"},
+   "about": {"eclipse": "2026-08-12", "camera": "EXAMPLE: maker and model", "optics": "EXAMPLE: 400 mm f/5.6", "modified": false, "frames": 60, "author": "EXAMPLE: the name you want to be credited with, or leave it out", "licence": "CC0 1.0"}
+  },
+  {
+   "name": "a friend's camera",
+   "measurement": "friend.npz"
+  }
+ ],
+ "satellites": [
+  {
+   "name": "SDO/AIA 211",
+   "line": "hot",
+   "zone": [1.10, 1.27],
+   "images": ["satellites/AIA20260812_1828_0211.fits", "satellites/AIA20260812_1830_0211.fits", "satellites/AIA20260812_1832_0211.fits"],
+   "other": ["satellites/AIA20240408_1908_0211.fits"]
+  },
+  {
+   "name": "SDO/AIA 171",
+   "line": "cold",
+   "zone": [1.10, 1.27],
+   "images": ["satellites/AIA20260812_1828_0171.fits", "satellites/AIA20260812_1830_0171.fits", "satellites/AIA20260812_1832_0171.fits"],
+   "other": ["satellites/AIA20240408_1908_0171.fits"]
+  },
+  {
+   "name": "GOES/SUVI 284",
+   "line": "hot",
+   "zone": [1.27, 1.60],
+   "images": ["satellites/dn_suvi-l2-ci284_g19_s20260812T182400Z_e20260812T182800Z_v1-0-2.fits"],
+   "other": ["satellites/dr_suvi-l2-ci284_g16_s20240408T190400Z_e20240408T190800Z_v1-0-2.fits"]
+  },
+  {
+   "name": "GOES/SUVI 171",
+   "line": "cold",
+   "zone": [1.27, 1.60],
+   "images": ["satellites/dn_suvi-l2-ci171_g19_s20260812T182400Z_e20260812T182800Z_v1-0-2.fits"],
+   "other": ["satellites/dr_suvi-l2-ci171_g16_s20240408T190400Z_e20240408T190800Z_v1-0-2.fits"]
+  }
+ ],
+ "picture": {
+  "image": "finished.tif",
+  "frame": {"geometry": "finished_geometry.json", "utc": "2026-08-12T18:29:30Z"},
+  "lines": ["hot"]
+ },
+ "false_draws": 8,
+ "share": false
+}

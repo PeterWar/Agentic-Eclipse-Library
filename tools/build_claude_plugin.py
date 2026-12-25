@@ -1,6 +1,6 @@
 """Build the Claude plugin folder from the published Codex plugin, without touching it.
 
-plugins/codex-ael/ is the host-neutral bundle (AEL runtime, seven short skills, docs, examples,
+plugins/codex-ael/ is the host-neutral bundle (AEL runtime, eight short skills, docs, examples,
 launcher) maintained by tools/build_codex_plugin_20261016.py. Claude's plugin directory accepts
 programs only from Verified organizations; from anyone else it takes Markdown, text, JSON, YAML and
 images, nothing that starts with #! and no package-manager configuration. So plugins/claude-ael/
@@ -26,17 +26,18 @@ SHARED = ["LICENSE", "docs", "examples", "skills", "assets/synthetic-workflow.pn
 SKIP = {".DS_Store", "__pycache__"}
 EXCLUDE = {Path("skills/eclipse-astrophotography/agents/openai.yaml")}  # Codex interface metadata
 
-VERSION = "1.6.1"
+VERSION = "1.7.0"
 WHEEL = f"agentic_eclipse_library-{VERSION}-py3-none-any.whl"
 WHEEL_URL = f"https://github.com/PeterWar/Agentic-Eclipse-Library/releases/download/v{VERSION}/{WHEEL}"
-WHEEL_SHA256 = "da52e8a99368590eec5ed05cbfee6fbb14120c255ae2080a72c27802cb37feb7"
+WHEEL_SHA256 = "53be40c4afea95338e76d2f068844d851c5ee594ec1b43f2d4c91c0998c9f4c9"
 RELEASE_URL = f"https://github.com/PeterWar/Agentic-Eclipse-Library/releases/tag/v{VERSION}"
 
 MANIFEST = {
     "name": "agentic-eclipse-library",
     "version": VERSION,
     "description": ("Process total solar eclipse photos locally: calibrated HDR stacking, corona filter layers, "
-                    "layered Photoshop files, polar views, motion analysis and coronagraph comparisons, with "
+                    "layered Photoshop files, polar views, motion analysis, coronagraph comparisons and maps of hot and "
+                    "cool iron from the colour of ordinary cameras, with "
                     f"measured inputs and explicit validation limits. Uses the AEL {VERSION} Python engine, "
                     "installed with your approval from the project's GitHub release."),
     "author": {"name": "Pere Guerra Serra", "url": "https://github.com/PeterWar"},
@@ -97,6 +98,10 @@ EDITS = {
         ("(`eclipse-artefact-diagnosis` in the plugin, `corregeix-artefactes` in a source checkout)",
          "(`eclipse-artefact-diagnosis`)", 1),
     ],
+    "skills/corona-colour/SKILL.md": [
+        ("use\nthat package's bundled launcher wherever this page says `python -m ael`.",
+         "use\nthe engine that guide installs and checks (`PYTHON -m ael`) wherever this page says `python -m ael`.", 1),
+    ],
     "docs/coronagraph-method.md": [
         ("its docstrings in `runtime/ael/coronagraph.py`", "its docstrings in the installed package (`ael/coronagraph.py`)", 1),
     ],
@@ -131,7 +136,7 @@ and ask before replacing it; do not mix these instructions with another version'
 
 Before installing, tell the user what will be downloaded and from where, and wait for their approval:
 
-- the AEL {VERSION} wheel (about 300 KB) from the project's GitHub release, which pip checks against the SHA-256
+- the AEL {VERSION} wheel (about 400 KB) from the project's GitHub release, which pip checks against the SHA-256
   fingerprint written below;
 - its dependencies, normally from PyPI: numpy ≥ 1.24, scipy ≥ 1.10, opencv-python-headless ≥ 4.8, pillow ≥ 9,
   tifffile ≥ 2023.1 and imageio ≥ 2.30; the `raw` extra adds rawpy ≥ 0.19 and astropy ≥ 5 for RAW and FITS
@@ -182,6 +187,7 @@ tools a task may need, such as sunpy to read some LASCO files, are not part of A
 | Polar view | `PYTHON -m ael polar --input IMAGE --geometry GEOMETRY --out NEW_DIR` | `README_AEL.md` |
 | Motion analysis | `PYTHON -m ael motion --config RECIPE --out NEW_DIR` | `README_AEL.md`, `examples/motion_config_template.json` |
 | Coronal structure comparison | `PYTHON -m ael coronagraph --config RECIPE --out NEW_DIR` | `README_AEL.md`, `examples/coronagraph_config_template.json` |
+| Hot and cool iron from the colour | `PYTHON -m ael colour --config RECIPE --out NEW_DIR` | the skill `corona-colour`, `examples/colour_config_template.json` |
 | Synthetic demonstration | `PYTHON -m ael demo-motion --out NEW_DIR` | This creates synthetic test data, not an observed eclipse |
 
 Recipe paths resolve relative to the recipe file. Templates require measured values and real file paths;
@@ -236,10 +242,10 @@ finished image or an artefact-free result.
 
 README = f"""# Agentic Eclipse Library for Claude
 
-Process total solar eclipse photographs with seven guided workflows: get started, calibrate and stack,
+Process total solar eclipse photographs with eight guided workflows: get started, calibrate and stack,
 create corona filter layers, investigate artefacts, make polar views and motion analyses, compare
-observations with coronagraphs, and take a whole case to an editable master the photographer accepts
-(contributed by Raúl Hussein). Created by Pere Guerra Serra. MIT licensed.
+observations with coronagraphs, find hot and cool iron in the colour of ordinary cameras, and take a whole case
+to an editable master the photographer accepts (contributed by Raúl Hussein). Created by Pere Guerra Serra. MIT licensed.
 
 This plugin holds the workflows, recipe templates and practical documentation; it contains no program files. The
 numerical processing is done by the AEL {VERSION} Python package, which runs on your computer with Python 3.10
@@ -283,12 +289,12 @@ are labelled and must never be used as pixels in an observed image.
 - **Runs locally.** The skills run the AEL {VERSION} package with `python -m ael` in the Python environment you
   choose. It reads the files selected for the task and writes new output folders; Claude checks that each output
   folder is new before a command writes to it. To write MP4 animations, AEL runs ffmpeg if it is already installed.
-- **Fetches, only with your approval.** Installing AEL downloads its wheel (about 300 KB) from this project's
+- **Fetches, only with your approval.** Installing AEL downloads its wheel (about 400 KB) from this project's
   GitHub release v{VERSION}; pip refuses it unless its SHA-256 fingerprint matches the one written in the setup
   instructions. pip normally downloads the dependencies from PyPI: NumPy, SciPy, OpenCV, Pillow, tifffile and
   imageio, plus rawpy and Astropy for RAW and FITS, and psd-tools for Photoshop files. AEL itself has no network
   code. Public coronagraph data (K-Cor from the Mauna Loa Solar Observatory, SOHO/LASCO from the Naval Research
-  Laboratory, SDO/AIA from Stanford's JSOC) is downloaded only after you approve it, with its source, purpose and
+  Laboratory, SDO/AIA from Stanford's JSOC, GOES/SUVI from NOAA) is downloaded only after you approve it, with its source, purpose and
   size stated first. Astropy may fetch Earth-orientation tables when network access is enabled. Any other
   package a task needs, such as sunpy for some LASCO files, is installed only with your approval.
 - **Sends nothing.** No MCP server, no hooks, no telemetry, no paid model calls, no credential reader and

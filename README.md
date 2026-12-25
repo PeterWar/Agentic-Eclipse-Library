@@ -14,9 +14,41 @@ corona (research notes 180 and 185).
 This repository is that work, published as it is — plus, since version 1.1.0, **a runnable package, `ael`**, that
 stacks declared RAW recipes, makes filter layers, and produces structure, polar and motion views.
 
+## Hot and cool iron in the colour of your eclipse photos
+
+[![The corona of 12 August 2026 with the hot iron painted in orange](docs/images/V181_ferro_calent.jpg)](docs/COLOUR.md)
+
+*12 August 2026. Orange, painted over the finished picture: the strongest patches where the light of two ordinary cameras is
+a little greener than its brightness explains. More than four fifths of the orange falls on bright places of the satellites'
+images of iron at about 2 million degrees (NASA's SDO near the Sun, NOAA's GOES farther out), after the same treatment. A
+place without orange can also have hot iron. Near the Sun each camera follows the satellite on its own; beyond 1.27 solar
+radii, where two thirds of the orange is, it is a candidate. The bottom right corner, which no camera covered, is a graphic
+reconstruction. [What is measured, what is not, and how to repeat it](docs/COLOUR.md). Photograph © Pere Guerra Serra.*
+
+Take the fine detail of the three colours of a camera (0.5° to 3° along each circle around the Sun) and remove everything
+that the brightness explains. About a thousandth of the light, or less, is left. Part of it is noise, and part is brightness
+that could not be removed. Beneath them is the corona that satellites see in the ultraviolet: **the green follows iron at
+about 2 million degrees, and the red follows iron at about 1 million.** It was checked with 33 cameras. With those of 2017
+and 2024 both irons came out; with the two of 2026, only the hot one. The 31 cameras of 2017 and 2024 belong to volunteers,
+and their photographs were not used to make the recipe. The cool iron is less firmly established than the hot one, and none
+of this has been peer-reviewed.
+
+[![The colour of nine cameras next to the satellites, 8 April 2024](docs/images/colour_2024.jpg)](docs/COLOUR.md#what-was-found)
+
+*8 April 2024: brightness, colour of nine volunteers' cameras, and satellites after the same treatment. Top, hot iron;
+bottom, cool iron. Photographs: volunteers of Eclipse Megamovie 2024. Figure: [CC BY-SA
+4.0](docs/COLOUR.md#data-and-credits).*
+
+- **Try it on your photographs**, also those of past eclipses since 2010: RAW files taken without a filter, with the Sun about
+  600 pixels across or more.
+  Ask your agent for the skill [`corona-colour`](skills/corona-colour/SKILL.md), or run `python -m ael colour`.
+- **Better maps can be made together.** One camera often follows the satellite, and a second one is needed to confirm it. In
+  2017 the likeness about doubled between one camera and twenty-one. You can add yours without publishing your photographs:
+  [what more cameras would bring, and how to add yours](docs/COLOUR.md#more-cameras-better-maps).
+
 ## Start here: your own eclipse photos
 
-**Using Codex?** Install the [AEL desktop plugin](docs/CODEX_PLUGIN.md): seven guided workflows,
+**Using Codex?** Install the [AEL desktop plugin](docs/CODEX_PLUGIN.md): eight guided workflows,
 the AEL processing engine, a synthetic demonstration and explicit validation limits.
 The plugin can be installed from this repository's marketplace; public directory review is a separate process.
 
@@ -38,13 +70,16 @@ corrects that stack for differential atmospheric extinction when the Sun is low,
 subtracting the sky. `ael filters` adds the first three filters or sixteen portable variants
 and an optional verified PSB. `ael coronagraph` checks the corona against K-Cor, SOHO/LASCO and
 SDO/AIA: angular structure ring by ring with its null, and, with `ael.coronagraph`, brightness in
-mean solar brightness with both published LASCO C2 calibrations and K + F for K-Cor. See [stacking and filters](docs/DEVELOP.md)
+mean solar brightness with both published LASCO C2 calibrations and K + F for K-Cor. `ael colour` finds
+hot and cool iron in the colour of one or more cameras and says whether it holds
+([guide](docs/COLOUR.md)). See [stacking and filters](docs/DEVELOP.md)
 and the skill [`skills/coronagraph-comparison/`](skills/coronagraph-comparison/).
 
 | Product | What it is |
 |---|---|
 | **Structure image** | The corona's fine filaments from the limb to the edge of the field (the look made famous by Druckmüller's composites): mono, cool-toned, or in the data's own measured colour |
 | **Unrolled corona** | The corona in polar coordinates around the Sun or the Moon: the limb becomes a straight line and the streamers rise like curtains |
+| **Hot and cool iron** | Where the corona has more iron at about 2 million degrees, or at about 1 million, than its brightness explains; from the colour of ordinary cameras, tested against satellites |
 | **Coronal motion** | Epochs of one totality aligned on the Sun, displacement vectors that reject sensor-fixed and Moon-fixed "motion", a visual-check sheet and GIF/MP4 animations |
 
 ```
@@ -153,6 +188,7 @@ need to publish your photos to contribute.
 | [`skills/corregeix-artefactes/`](skills/corregeix-artefactes/) | Finding and curing recurring artefacts at their root: lens ghosts, fixed-pattern striping, coverage edges, limb fringes, radial-profile rings, marks painted by the photographer | Catalan |
 | [`skills/corona-visualizations/`](skills/corona-visualizations/) | Structure images, unrolled views and coronal-motion analyses with the `ael` package, with their gates | English |
 | [`skills/coronagraph-comparison/`](skills/coronagraph-comparison/) | Checking an eclipse image against K-Cor, SOHO/LASCO and SDO/AIA: structure, orientation and brightness in mean solar brightness, with the traps that were real | English |
+| [`skills/corona-colour/`](skills/corona-colour/) | Hot and cool iron in the colour of eclipse photographs: what is needed, the satellite images, the verdict, and how to add your camera to a shared map | English |
 | [`ael/`](ael/), [`tests/`](tests/), [`examples/`](examples/) | The runnable package (MIT), its tests with known truth and a configuration template | English |
 | [`3-RECERCA/`](3-RECERCA/) | 180 numbered research notes, July–October 2026, with their corrections left in place: capture (camera control, exposure ladders, timing) and post-processing. Start at [`3-RECERCA/ABOUT_THESE_NOTES.md`](3-RECERCA/ABOUT_THESE_NOTES.md) | Catalan |
 | [`3-RECERCA/tools/`](3-RECERCA/tools/) | The processing code: about 3,000 Python scripts, shell chains and Photoshop JSX, one folder per stage or version | Catalan comments |
@@ -174,7 +210,7 @@ need to publish your photos to contribute.
   codex plugin add agentic-eclipse-library@pere-guerra-eclipse
   ```
   Python and its dependencies are checked separately. The plugin runs locally and includes the maintained
-  AEL 1.6.1 engine. See the guide for desktop-app installation and supported workflows.
+  AEL 1.7.0 engine. See the guide for desktop-app installation and supported workflows.
 - **Other agents:** point the agent at [`AGENTS.md`](AGENTS.md). Each skill is a plain `SKILL.md` with
   `references/` and `scripts/`.
 - Most text is in Catalan. Current models read and translate it without trouble; ask your agent to answer in your
@@ -185,9 +221,10 @@ need to publish your photos to contribute.
 - **On your computer.** The skills run the `ael` package and the scripts in `skills/*/scripts/`. Installing `ael`
   with `pip` downloads its dependencies from PyPI: NumPy, SciPy, OpenCV, Pillow, tifffile and imageio, plus rawpy
   and Astropy with `[raw]`. The plugin has no hooks and no MCP servers.
-- **Public data, after you approve it.** The skill `coronagraph-comparison` tells the agent to ask before any
-  download and to say what, from where and how large: K-Cor level-2 FITS from the Mauna Loa Solar Observatory,
-  SOHO/LASCO level-0.5 FITS from the Naval Research Laboratory, and SDO/AIA images from Stanford's JSOC.
+- **Public data, after you approve it.** The skills `coronagraph-comparison` and `corona-colour` tell the agent to ask
+  before any download and to say what, from where and how large: K-Cor level-2 FITS from the Mauna Loa Solar Observatory,
+  SOHO/LASCO level-0.5 FITS from the Naval Research Laboratory, SDO/AIA images from Stanford's JSOC, and GOES/SUVI
+  composites from NOAA.
 - **Ephemeris.** The stacking scripts use Skyfield, which downloads the JPL ephemeris `de440s.bsp` (about 33 MB)
   if it is not already in `~/.cache/skyfield/`.
 - **Research record.** `3-RECERCA/tools/astrometria/prediccio/baixa_catalegs.sh`, cited in the post-processing
@@ -195,7 +232,8 @@ need to publish your photos to contribute.
   `3-RECERCA/tools/openrouter_client.py` is the client the project used to consult other AI models: if you run it,
   it reads your own OpenRouter key (`OPENROUTER_API_KEY` or the macOS Keychain) and sends your prompt and the files
   you pass to openrouter.ai. No skill tells an agent to run it.
-- **Nothing else leaves your computer.** Nothing in this plugin sends your photos or any other data anywhere.
+- **Nothing else leaves your computer.** Nothing in this plugin sends your photos or any other data anywhere. A colour
+  measurement is a file that `ael colour` writes on your disk when you ask for it; sharing it is up to you.
 
 ## Honest limits
 
@@ -233,6 +271,24 @@ repository").
 
 [MIT](LICENSE) © 2026 Pere Guerra Serra. You may use, copy, modify and redistribute this work freely, including
 commercially; the licence only asks you to keep the copyright and permission notices with copies of the work.
+Three files are not covered by it. The photograph `docs/images/V181_ferro_calent.jpg` is © Pere Guerra Serra, all rights
+reserved: ask before you reuse it. The figures `docs/images/colour_2024.jpg` and `docs/images/colour_more_cameras.jpg` are
+shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) ([credits](docs/images/README.md)).
+
+## What is new in 1.7.0
+
+**Hot and cool iron in the colour of ordinary cameras.**
+
+- `python -m ael colour` (`ael.colour`) takes linear RGB stacks of one or more cameras, or measurements that others share,
+  and makes maps of the hot iron (about 2 million degrees) and the cool iron (about 1 million). It tests them against satellite images, against
+  one another, against another eclipse and against false colours, and says `PASS`, `CANDIDATE`, `NOT SEEN` or `NOT JUDGED`.
+- The finding, its figures, what failed and what it does not say: [`docs/COLOUR.md`](docs/COLOUR.md) and
+  [`docs/VALIDATION_1.7.0.md`](docs/VALIDATION_1.7.0.md).
+- `ael.colour.channel_shift` measures how far the red and the blue image lie from the green one, in pixels. A low Sun
+  does it, and many lenses.
+- The skill [`corona-colour`](skills/corona-colour/SKILL.md), also in both plugins, and a
+  [form](.github/ISSUE_TEMPLATE/colour_measurement.md) to share a measurement.
+- Stacks, filters and connectors do not change.
 
 ## What is new in 1.6.1
 

@@ -1,12 +1,12 @@
 cff-version: 1.2.0
 message: "If you use this work or publish an image made with it, a mention would be appreciated. This is a courtesy request, not a condition of the licence: Processed with Agentic Eclipse Library by Pere Guerra — https://github.com/PeterWar/Agentic-Eclipse-Library"
-title: "Agentic Eclipse Library: skills, research notes and code for processing the total solar eclipse of 12 August 2026, and a runnable package for structure images, unrolled views and coronal motion"
+title: "Agentic Eclipse Library: skills, research notes and code for processing the total solar eclipse of 12 August 2026, and a runnable package for structure images, unrolled views, coronal motion and maps of hot and cool iron"
 type: software
 authors:
   - family-names: Guerra Serra
     given-names: Pere
-version: 1.6.0
-date-released: 2026-12-12
+version: 1.7.0
+date-released: 2026-12-25
 license: MIT
 repository-code: "https://github.com/PeterWar/Agentic-Eclipse-Library"
 keywords:
@@ -15,6 +15,7 @@ keywords:
   - astrophotography
   - HDR
   - image processing
+  - coronal emission lines
   - Agent Skills
   - AI agents
   - human-AI collaboration

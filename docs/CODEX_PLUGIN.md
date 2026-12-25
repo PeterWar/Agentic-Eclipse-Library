@@ -1,7 +1,7 @@
 # AEL for Codex
 
-Agentic Eclipse Library is available as a desktop plugin with seven guided workflows and the bundled
-AEL 1.6.1 numerical engine. Plugin version 1.1.9 is independently versioned from the Python library.
+Agentic Eclipse Library is available as a desktop plugin with eight guided workflows and the bundled
+AEL 1.7.0 numerical engine. Plugin version 1.2.0 is independently versioned from the Python library.
 The repository marketplace works independently of OpenAI's public directory review.
 
 ![AEL synthetic workflow demonstration](../plugins/codex-ael/assets/synthetic-workflow.png)
@@ -33,10 +33,11 @@ open/edit Photoshop deliverables, not for AEL's numerical processing.
 - “Help me process these eclipse RAWs and preserve the originals.”
 - “Inspect this ring and find where it first appears in the processing.”
 - “Make a polar view with the solar geometry I measured.”
+- “Is there hot or cool iron in the colour of my eclipse photos?”
 - “Show me a clearly labelled synthetic demonstration.”
 
-The seven workflows cover onboarding, calibration/stacking, filter layers, artefact diagnosis,
-structure/polar/motion views, coronagraph comparisons and a whole case taken to an accepted editable master
+The eight workflows cover onboarding, calibration/stacking, filter layers, artefact diagnosis,
+structure/polar/motion views, coronagraph comparisons, hot and cool iron in the colour of ordinary cameras and a whole case taken to an accepted editable master
 (contributed by Raúl Hussein). An agent must measure inputs and explain
 uncertainties; the plugin is not a one-click reconstruction of a finished photograph.
 
@@ -93,6 +94,10 @@ Version 1.1.7 bundles AEL 1.5.0. The filter layers keep off the lunar limb, the 
 layer use operators that lean less on the edges of the data; `fnrgf` is a new layer outside the defaults; and
 `filters` prints a verdict ([how to read it, and what was measured](INNER_LIMIT.md)). Its skill for filter layers reads
 that verdict in three steps. Its ZIP passed the seventeen integration checks, including the 157 bundled AEL tests.
+
+Version 1.2.0 bundles AEL 1.7.0 and adds the eighth workflow, `corona-colour`: hot and cool iron in the colour of ordinary
+cameras, with the verdicts and limits of [the guide](COLOUR.md). Its ZIP passed the seventeen integration checks, including the
+204 bundled AEL tests.
 
 AEL 1.5.0 retains boundary bands in both WOW layers, some fine-detail sign inversion in the worst sectors of the
 default edge-aware WOW, and rings of the plain WOW next to a lunar limb that the data reach. Of the layers of 1.4.2,

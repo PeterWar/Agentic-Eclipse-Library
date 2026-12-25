@@ -5,7 +5,7 @@ description: Create full-canvas solar corona filter layers and optional layered 
 
 # Corona filter layers
 
-Read [setup and operating instructions](../../docs/USAGE.md) before running AEL. This plugin holds instructions only: run the AEL 1.6.1 engine installed and checked as that guide describes. Respond in the user's language. Work on user-selected inputs and write new output directories.
+Read [setup and operating instructions](../../docs/USAGE.md) before running AEL. This plugin holds instructions only: run the AEL 1.7.0 engine installed and checked as that guide describes. Respond in the user's language. Work on user-selected inputs and write new output directories.
 
 Read [filter recipes](../../docs/DEVELOP.md), [field lessons](../../docs/FIELD_LESSONS.md), and [paper versus library](../../docs/PAPER_AND_LIBRARY.md). Copy [filters_config_template.json](../../examples/filters_config_template.json) to the workspace and replace its sample settings with measured values.
 

@@ -28,11 +28,13 @@ def sources():
     pairs += [(REPO / "README_AEL.md", PLUGIN / "docs" / "README_AEL.md"),
               (REPO / "LICENSE", PLUGIN / "LICENSE"),
               (REPO / ".claude-plugin" / "icon.png", PLUGIN / "assets" / "icon.png")]
-    # Keep the case-workflow skill canonical at the source root and mirror it for Codex.
+    # Keep the case-workflow and colour skills canonical at the source root and mirror them for Codex.
     astro = Path("skills") / "eclipse-astrophotography"
     pairs += [(REPO / astro / n, PLUGIN / astro / n) for n in (
         "SKILL.md", "agents/openai.yaml", "references/acquisition-and-authority.md",
         "references/examples-and-receipts.md")]
+    colour = Path("skills") / "corona-colour" / "SKILL.md"
+    pairs.append((REPO / colour, PLUGIN / colour))
     return pairs
 
 

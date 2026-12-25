@@ -5,7 +5,7 @@ description: Guide a newcomer through inspecting and processing their own total 
 
 # First steps with eclipse photographs
 
-Read [setup and operating instructions](../../docs/USAGE.md) before running AEL. This plugin holds instructions only: run the AEL 1.6.1 engine installed and checked as that guide describes. Respond in the user's language. Work on user-selected inputs and write new output directories.
+Read [setup and operating instructions](../../docs/USAGE.md) before running AEL. This plugin holds instructions only: run the AEL 1.7.0 engine installed and checked as that guide describes. Respond in the user's language. Work on user-selected inputs and write new output directories.
 
 Use an already-stated goal. Otherwise ask whether the user wants to process photos, continue an existing edit, make an animation, or explore the library. A library question does not imply permission to process every image on disk.
 

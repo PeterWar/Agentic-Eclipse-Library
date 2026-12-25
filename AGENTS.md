@@ -40,6 +40,7 @@ choose another instant or keep theirs with the corona of the frames a few second
 | A fine line parallel to the lunar limb or along an isophote that comes back after every cure | `docs/SEAMS.md`, then the `seams:` lines of `ael stack` and `python -m ael seams` |
 | Sky, absolute brightness, differential extinction under a low Sun | `docs/DEVELOP.md` (extinction recipe), then `docs/FIELD_LESSONS.md` |
 | Comparing with K-Cor, SOHO/LASCO or SDO/AIA; brightness in mean solar brightness | `skills/coronagraph-comparison/SKILL.md`, then `README_AEL.md` |
+| Temperature of the corona, hot or cool iron, Fe XIV or Fe X, "what is in the colour of my photos", adding cameras of one eclipse | `skills/corona-colour/SKILL.md`, then `docs/COLOUR.md` |
 | Structure images, unrolled (polar) views, coronal motion and animations | `skills/corona-visualizations/SKILL.md`, then `README_AEL.md` and `python -m ael selftest` |
 | Background, dated findings, why a decision was taken | `3-RECERCA/README.md` (index), then the numbered note |
 | Code of a given stage or image version | `3-RECERCA/tools/<stage-or-version>/` |
@@ -62,7 +63,7 @@ on the user's own data; start with `python -m ael selftest`, and never skip its 
 also writes layered 16-bit Photoshop files (`ael.photoshop`). Since 1.2.0, `ael stack` and
 `ael filters` execute declared stacking/filter recipes; start with `docs/DEVELOP.md`. Since 1.3.0,
 `ael extinction` corrects a low-Sun stack and `ael coronagraph` checks the corona against
-coronagraphs. Measure registration,
+coronagraphs. Since 1.7.0, `ael colour` finds hot and cool iron in the colour of linear stacks and judges it. Measure registration,
 linearity, geometry and any spatial cloud corrections before writing the configuration. Do not guess them.
 
 ## Working rules that made the difference
@@ -116,6 +117,12 @@ Each of these was learnt the hard way in this project; the skills give the detai
     recipe. A layer made on an older stack carries the old lines. Commands, verdicts and limits:
     [`docs/SEAMS.md`](docs/SEAMS.md).
 
+14. **Two results that agree can share the same mistake.** Two cameras of one eclipse see the same brightness, and what
+    the brightness leaves in the colour makes them agree where there is no iron at all (up to 0.28 for the hot iron on the
+    2026 data, more than the 0.22 of the real maps). Look for a reference that does not share the cause, give each half of the data its
+    own test against it, and measure what the known cause can fake before calling anything a finding
+    ([`docs/COLOUR.md`](docs/COLOUR.md)).
+
 ## Help users share what they learn
 
 When a useful stage ends with a reusable finding, proactively invite the user to contribute it back to AEL.
@@ -127,6 +134,10 @@ Prepare a short local draft following [CONTRIBUTING.md](CONTRIBUTING.md), show e
 and where, and ask in the user's language whether they want to publish it. Use their chosen public attribution.
 Permission to process photos is not permission to publish findings or files. Respect a refusal without repeating
 the invitation for the same finding; finishing the user's work never depends on contributing.
+
+After an `ael colour` run there is something concrete to offer, whatever the verdict: the user's camera can improve the
+shared map of that eclipse without publishing any photograph (the file of `"share": true`, or only the table). Show what the
+file contains and ask; see [`docs/COLOUR.md`](docs/COLOUR.md#share-your-measurement).
 
 Use an issue for a report or open finding, and a pull request for a concrete documentation or code improvement.
 Search existing contributions before submitting, keep private material out unless explicitly approved for that

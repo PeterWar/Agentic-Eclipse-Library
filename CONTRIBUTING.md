@@ -19,6 +19,17 @@ If source data stays private, say which results readers cannot reproduce. An agg
 but does not make a case independently reproducible. Use a small synthetic example when it demonstrates a bug;
 label it as synthetic and do not present it as an astronomical observation.
 
+## Your camera in a shared map
+
+The maps of hot and cool iron ([`docs/COLOUR.md`](docs/COLOUR.md)) generally get better with more cameras of the same
+eclipse. If you have the RAW files of a total eclipse, run `ael colour` with `"share": true` and attach the measurement,
+inside a `.zip`, to a [colour measurement
+issue](https://github.com/PeterWar/Agentic-Eclipse-Library/issues/new?template=colour_measurement.md). You need a free GitHub
+account. The file has the unrolled, smoothed corona and only the words that you wrote in `about`. The photographs stay with
+you, but a soft picture of the inner corona can be rebuilt from the file. If you prefer not to send it, the printed result is
+useful too, also when it says `NOT SEEN`. For 2017 you can also add your camera on your own computer to the [measurements of
+21 cameras](docs/COLOUR.md#more-cameras-better-maps).
+
 ## With your agent
 
 At the end of a useful stage, your agent should point out a specific lesson that could help another user and

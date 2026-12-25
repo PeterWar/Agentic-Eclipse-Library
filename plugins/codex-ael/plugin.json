@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "agentic-eclipse-library",
-  "version": "1.1.9",
-  "description": "Process total solar eclipse photos locally: calibrated HDR stacking, corona filter layers, layered Photoshop files, polar views, motion analysis and coronagraph comparisons, with measured inputs and explicit validation limits.",
+  "version": "1.2.0",
+  "description": "Process total solar eclipse photos locally: calibrated HDR stacking, corona filter layers, layered Photoshop files, polar views, motion analysis, coronagraph comparisons and maps of hot and cool iron from the colour of ordinary cameras, with measured inputs and explicit validation limits.",
   "author": {
     "name": "Pere Guerra Serra",
     "url": "https://github.com/PeterWar"
@@ -30,7 +30,7 @@
       "interface": {
         "displayName": "Agentic Eclipse Library",
         "shortDescription": "Process solar eclipse photos",
-        "longDescription": "Turn total solar eclipse photographs into linear stacks, corona filter layers, layered Photoshop files and polar views. Explore changes during totality with motion controls, or compare your observations with K-Cor, SOHO/LASCO and SDO/AIA.\n\nSeven guided workflows help you inspect the files, measure calibration and registration, diagnose artefacts at their source and preserve the originals. A case workflow contributed by Raúl Hussein separates photographic acceptance from scientific qualification. The bundled AEL 1.4.2 engine runs numerical processing on your computer. Start with your own observations or a clearly labelled synthetic demonstration. Ask in your preferred language.\n\nDesktop execution and Python 3.10+ are required; Python dependencies are installed separately. Photoshop is optional. Measured calibration and geometry are required: this is not a one-click RAW-to-finished-photo service. Known limitations include ACHF/WOW edge bands, some fine-detail sign inversion in the worst sectors of the default edge-aware WOW, and rings of the plain WOW next to a lunar limb that the data reach; of the layers new in 1.4.2, a light ring of NAFE next to the lunar limb and the copies at ±Δθ of the Larson–Sekanina layers. Passing tests does not validate a new astronomical observation. Missing data stays missing.\n\nOpen-source software by Pere Guerra Serra, MIT licensed. The plugin itself has no telemetry or upload service; the AI host's data policies still apply.",
+        "longDescription": "Turn total solar eclipse photographs into linear stacks, corona filter layers, layered Photoshop files and polar views. Explore changes during totality with motion controls, compare your observations with K-Cor, SOHO/LASCO and SDO/AIA, or map in the colour of ordinary cameras where there is more iron at about 2 and at about 1 million degrees than the brightness explains, tested against satellite images.\n\nEight guided workflows help you inspect the files, measure calibration and registration, diagnose artefacts at their source and preserve the originals. A case workflow contributed by Raúl Hussein separates photographic acceptance from scientific qualification. The bundled AEL 1.7.0 engine runs numerical processing on your computer. Start with your own observations or a clearly labelled synthetic demonstration. Ask in your preferred language.\n\nDesktop execution and Python 3.10+ are required; Python dependencies are installed separately. Photoshop is optional. Measured calibration and geometry are required: this is not a one-click RAW-to-finished-photo service. Known limitations include ACHF/WOW edge bands, some fine-detail sign inversion in the worst sectors of the default edge-aware WOW, and rings of the plain WOW next to a lunar limb that the data reach; of the layers new in 1.4.2, a light ring of NAFE next to the lunar limb and the copies at ±Δθ of the Larson–Sekanina layers. Passing tests does not validate a new astronomical observation. Missing data stays missing.\n\nOpen-source software by Pere Guerra Serra, MIT licensed. The plugin itself has no telemetry or upload service; the AI host's data policies still apply.",
         "developerName": "Pere Guerra Serra",
         "category": "Productivity",
         "capabilities": [
@@ -40,6 +40,7 @@
           "Root-cause artefact diagnosis",
           "Polar views and coronal motion",
           "Coronagraph comparisons",
+          "Hot and cool iron from the colour",
           "Whole case to an accepted editable master"
         ],
         "websiteURL": "https://github.com/PeterWar/Agentic-Eclipse-Library",
@@ -60,19 +61,19 @@
       "onboardingSkill": "./skills/eclipse-first-steps/SKILL.md",
       "publication": {
         "countries": [],
-        "release_notes": "Bundles AEL 1.6.1 with base-instant coverage, gradual frame shares, matching over shared pixels and separate seam checks for the corona.",
+        "release_notes": "Bundles AEL 1.7.0. A new workflow, corona-colour, finds hot and cool iron in the colour of ordinary eclipse photographs and tests it against satellite images, other cameras and false colours.",
         "translations": {
           "ca-ES": {
             "subtitle": "Processa fotos d’eclipsis",
-            "description": "Processa fotografies d’eclipsis totals de Sol amb set guies: calibratge i apilat lineal, filtres de la corona, fitxers de Photoshop amb capes, diagnosi d’artefactes, vistes polars i moviment, comparació amb coronògrafs, i un cas sencer, de les fotos triades fins a un màster editable que accepta el fotògraf (guia aportada per Raúl Hussein). Conserva els originals i deixa sense dada allà on no n’hi ha. Inclou una demostració sintètica identificada com a tal. Necessita execució local, Python 3.10 o posterior i dependències addicionals. Els filtres tenen limitacions documentades; les proves del programa no validen una observació nova. Programari lliure de Pere Guerra Serra, amb llicència MIT."
+            "description": "Processa fotografies d’eclipsis totals de Sol amb vuit guies: calibratge i apilat lineal, filtres de la corona, fitxers de Photoshop amb capes, diagnosi d’artefactes, vistes polars i moviment, comparació amb coronògrafs, ferro calent i ferro fred en el color de càmeres normals, i un cas sencer, de les fotos triades fins a un màster editable que accepta el fotògraf (guia aportada per Raúl Hussein). Conserva els originals i deixa sense dada allà on no n’hi ha. Inclou una demostració sintètica identificada com a tal. Necessita execució local, Python 3.10 o posterior i dependències addicionals. Els filtres tenen limitacions documentades; les proves del programa no validen una observació nova. Programari lliure de Pere Guerra Serra, amb llicència MIT."
           },
           "es-ES": {
             "subtitle": "Procesa fotos de eclipses",
-            "description": "Procesa fotografías de eclipses totales de Sol con siete guías: calibración y apilado lineal, filtros de la corona, archivos Photoshop con capas, diagnóstico de artefactos, vistas polares y movimiento, comparación con coronógrafos, y un caso completo, de las fotos elegidas a un máster editable que acepta el fotógrafo (guía aportada por Raúl Hussein). Conserva los originales y no inventa datos ausentes. Incluye una demostración sintética identificada como tal. Requiere ejecución local, Python 3.10 o posterior y dependencias adicionales. Los filtros tienen limitaciones documentadas; las pruebas del programa no validan una observación nueva. Software libre de Pere Guerra Serra, licencia MIT."
+            "description": "Procesa fotografías de eclipses totales de Sol con ocho guías: calibración y apilado lineal, filtros de la corona, archivos Photoshop con capas, diagnóstico de artefactos, vistas polares y movimiento, comparación con coronógrafos, hierro caliente y hierro frío en el color de cámaras normales, y un caso completo, de las fotos elegidas a un máster editable que acepta el fotógrafo (guía aportada por Raúl Hussein). Conserva los originales y no inventa datos ausentes. Incluye una demostración sintética identificada como tal. Requiere ejecución local, Python 3.10 o posterior y dependencias adicionales. Los filtros tienen limitaciones documentadas; las pruebas del programa no validan una observación nueva. Software libre de Pere Guerra Serra, licencia MIT."
           },
           "fr-FR": {
             "subtitle": "Traitez vos photos d’éclipse",
-            "description": "Traitez des photographies d’éclipses totales de Soleil : calibration et empilement linéaire, filtres de la couronne, fichiers Photoshop avec calques, diagnostic des artefacts, vues polaires, mouvements, comparaisons avec des coronographes et un cas complet, des images choisies à un fichier maître modifiable accepté par le photographe (guide proposé par Raúl Hussein). Préserve les originaux et ne remplace pas les données manquantes. Inclut une démonstration synthétique clairement identifiée. Exécution locale, Python 3.10 ou ultérieur et dépendances supplémentaires requis. Les limites des filtres sont documentées ; les tests du logiciel ne valident pas une nouvelle observation. Logiciel libre de Pere Guerra Serra, licence MIT."
+            "description": "Traitez des photographies d’éclipses totales de Soleil : calibration et empilement linéaire, filtres de la couronne, fichiers Photoshop avec calques, diagnostic des artefacts, vues polaires, mouvements, comparaisons avec des coronographes, fer chaud et fer froid dans la couleur d’appareils ordinaires, et un cas complet, des images choisies à un fichier maître modifiable accepté par le photographe (guide proposé par Raúl Hussein). Préserve les originaux et ne remplace pas les données manquantes. Inclut une démonstration synthétique clairement identifiée. Exécution locale, Python 3.10 ou ultérieur et dépendances supplémentaires requis. Les limites des filtres sont documentées ; les tests du logiciel ne valident pas une nouvelle observation. Logiciel libre de Pere Guerra Serra, licence MIT."
           }
         }
       }

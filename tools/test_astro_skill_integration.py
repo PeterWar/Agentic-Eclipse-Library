@@ -47,10 +47,11 @@ def catalog(root):
 
 
 class SkillIntegration(unittest.TestCase):
-    def test_seventh_skill_discovery(self):
+    def test_skill_discovery(self):
         skills = catalog(REPO / "plugins/codex-ael")
-        self.assertEqual(len(skills), 7)
+        self.assertEqual(len(skills), 8)
         self.assertIn("eclipse-astrophotography", skills)
+        self.assertIn("corona-colour", skills)
 
     def test_onboarding_preserved(self):
         plugin = REPO / "plugins/codex-ael"
@@ -154,7 +155,7 @@ class BuilderIntegration(unittest.TestCase):
             names = z.namelist()
             self.assertTrue(all("\\" not in n for n in names), "ZIP must use POSIX path separators on every build host")
             self.assertIn("agentic-eclipse-library/skills/eclipse-astrophotography/SKILL.md", names)
-            self.assertEqual(len([n for n in names if n.startswith("agentic-eclipse-library/skills/") and n.endswith("/SKILL.md")]), 7)
+            self.assertEqual(len([n for n in names if n.startswith("agentic-eclipse-library/skills/") and n.endswith("/SKILL.md")]), 8)
             receipt = json.loads(z.read("agentic-eclipse-library/BUNDLE_CONTENTS.json"))
             for name, digest in receipt["files"].items():
                 self.assertEqual(hashlib.sha256(z.read("agentic-eclipse-library/" + name)).hexdigest(), digest)

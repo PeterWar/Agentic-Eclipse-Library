@@ -9,6 +9,7 @@ eclipse data**: linear stacking, filter layers and the structure, polar and moti
 | **Filter layers** | Three defaults or sixteen portable variants, kept off the lunar limb, prominences and beads by one map measured on the image (since 1.5.0), optional verified 16-bit PSB | `python -m ael filters` |
 | **Extinction-corrected stack** | The linear stack corrected for differential atmospheric extinction under a low Sun, after subtracting the sky | `python -m ael extinction` · `ael.extinction` |
 | **Coronagraph check** | Your corona against K-Cor, SOHO/LASCO and SDO/AIA: angular structure ring by ring with its null, and brightness in mean solar brightness with both published LASCO C2 calibrations and K + F for K-Cor | `python -m ael coronagraph` · `ael.coronagraph` |
+| **Hot and cool iron** | Where the corona has more iron at about 2 million degrees (green), or at about 1 million (red), than its brightness explains; from the colour of one or more ordinary cameras, tested against SDO/AIA, GOES/SUVI, other cameras and false colours (since 1.7.0) | `python -m ael colour` · `ael.colour` |
 | **Structure image** | The corona's fine filaments from the limb to the edge of the field, in the style made famous by Miloslav Druckmüller's composites; mono, cool-toned or in the data's own colour | `python -m ael structure` · `ael.pipelines.structure_from_linear` |
 | **Unrolled corona** | The corona in polar coordinates: the limb becomes a straight line and the streamers rise like curtains; around the Sun or around the Moon | `python -m ael polar` · `ael.pipelines.polar_views` |
 | **Coronal motion** | Epochs of the same totality aligned on the Sun, displacement vectors with null tests, a visual-check sheet and GIF/MP4 animations | `python -m ael motion` · `ael.pipelines.motion_from_config` |
@@ -383,6 +384,32 @@ chain over the annuli the Moon cuts), the FNRGF layer (`fnrgf`) and four gates (
 `gramophone`, `zones_against_truth`). `python -m ael filters` uses the map, the clean input, the unbiased operators
 and the inner-limit gate by default, and prints a verdict
 ([`docs/INNER_LIMIT.md`](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.6.0/docs/INNER_LIMIT.md)).
+## Hot and cool iron from the colour (1.7.0)
+
+The inner corona is not perfectly white: iron near 2 million degrees adds a little green (Fe XIV, 530.3 nm) and iron near
+1 million a little red (Fe X, 637.4 nm), 0.005 to 0.03 % of the light in a camera's own colours. `ael colour` removes from
+the three channels everything that the brightness explains and tests what is left.
+
+```sh
+python -m ael colour --config my_recipe.json --out colour_run/   # see examples/colour_config_template.json
+```
+
+- **Input:** one linear RGB stack per camera (`linear.npy` of `ael stack`, or the linear master of a connector), its solar
+  frame and the time in UTC; or the small files that others share. No curve, no filter, no noise reduction, no JPEG.
+- **White light first:** a camera enters if it covers the ring and shows the same green detail as the others. A wrong north
+  or a mirror image is found here and reported in degrees.
+- **Tests:** SDO/AIA 211 and 171 Å from 1.10 to 1.27 solar radii and GOES/SUVI 284 and 171 Å from 1.27 to 1.60, at the true
+  position and at 2,801 wrong ones; the same channel at another eclipse; half of the cameras against the other half; the red
+  without the green, for the cool iron; and false colours made of the brightness alone. Verdicts: `PASS`, `CANDIDATE`, `NOT SEEN`, `NOT JUDGED`.
+- **Output:** a sheet per line (brightness, colour, satellite), `colour.json`, `maps.npz`, the map painted on a finished
+  picture if there is one, and a file per camera to share if asked for.
+- **What it does not give:** a temperature in degrees, or the identity of a spectral line.
+- `ael.colour.channel_shift` measures the displacement between the colours of a stack; `ael.colour.inject` puts a known
+  signal in, to know whether a processing chain keeps it.
+
+The finding, with 33 cameras at three eclipses, and how to take part:
+[`docs/COLOUR.md`](https://github.com/PeterWar/Agentic-Eclipse-Library/blob/v1.7.0/docs/COLOUR.md).
+
 ## What is new in 1.6.1
 
 The [PixInsight and Photoshop packages](https://github.com/PeterWar/Agentic-Eclipse-Library/releases/tag/v1.6.1)
