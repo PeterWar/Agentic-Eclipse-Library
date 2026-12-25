@@ -101,12 +101,12 @@ stacks of the same frames give different verdicts, report both and keep the lowe
 
 ## More cameras, together
 
-Every camera of the same eclipse makes the map better, and nobody has to publish a photograph. For 2017 the release v1.7.0
-has the measurements of 21 cameras with their recipe (`ael_colour_measurements_2017.zip`, 97 MB, CC0 1.0): the user's camera
-can be added to them today. Those of 2024 are not there, because their licence has to be confirmed first. Two stacks of one
-camera are one camera: look at the serial numbers in the RAW files. With `"share": true` the command writes one file per
-camera (about 4.5 MB): the unrolled, smoothed corona and only what the user wrote in `about`. It has no RAW file, place or
-time, but a soft colour picture of the inner corona can be rebuilt from it: say so before asking.
+More cameras of the same eclipse generally make a better map, and nobody has to publish a photograph. For 2017 the release
+v1.7.0 has the measurements of 21 cameras with their recipe (`ael_colour_measurements_2017.zip`, 97 MB, CC0 1.0): the user's
+camera can be added to them today. Those of 2024 are not there, because their licence has to be confirmed first. Two stacks
+of one camera are one camera: look at the serial numbers in the RAW files. With `"share": true` the command writes one file
+per camera (about 4.5 MB): the unrolled, smoothed corona and only what the user wrote in `about`. It has no RAW file, place
+or time, but a soft colour picture of the inner corona can be rebuilt from it: say so before asking.
 
 At the end, tell the user that this file could improve the shared map of that eclipse. Show exactly what it contains
 (`ael.colour.load_measurement`), ask for the licence and the name to credit, and wait for an explicit yes before sending

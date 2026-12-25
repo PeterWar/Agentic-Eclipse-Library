@@ -76,7 +76,7 @@
     "runtime/ael/zones.py": "0859ec76907617314dbcc310f168a998c096083d20558a65d07dc65f095c68f9",
     "runtime/pyproject.toml": "8d17fd35ef7914b219f0c118bd511f132b287ee67ea52f4d7495ddc328b50964",
     "scripts/run_ael.py": "03e954d6458bdeb9e05311bd254b15fc49ef2743b53cf991e527f3df087c589e",
-    "skills/corona-colour/SKILL.md": "a156ccd870300efb562955c2fb16f287cbc5edd58c86e24ad9398ade81bceaac",
+    "skills/corona-colour/SKILL.md": "a4ea48618df8309b8383f826b1ec102b34fe8d03894d9b0d3b9442ef65f22263",
     "skills/corona-filter-layers/SKILL.md": "b8e5efa2393bcf4b5afa4f97eb72f96d282f88b6409288c35e1f272b5c793022",
     "skills/corona-views-motion/SKILL.md": "72469a22406e7e559e3184330bc10c13556cc3f4aa7a80277df5fca53da5bf9e",
     "skills/coronagraph-comparison/SKILL.md": "a99256664a2df11a999d391e910122a8528b90e906d867d05d88a46cd37a9263",
@@ -90,5 +90,5 @@
   },
   "plugin_version": "1.2.0",
   "runtime_snapshot_matches_source": true,
-  "runtime_source_commit": "d5c4ab1ae999f1c5879af2590925dd08ffcb6d91"
+  "runtime_source_commit": "d1bcc0ec23f9cdea2bfa0f93d337a9f12f0584ae"
 }
